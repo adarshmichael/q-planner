@@ -52,6 +52,7 @@ export function PlannerProvider({ children }) {
   const [habits, setHabits] = useState(initialLocal.habits);
   const [habitLogs, setHabitLogs] = useState(initialLocal.habitLogs);
   const [dailyNotes, setDailyNotes] = useState(initialLocal.dailyNotes);
+  const [plannerPages, setPlannerPages] = useState(initialLocal.plannerPages || {});
   const [settings, setSettings] = useState(initialLocal.settings);
 
   const [user, setUser] = useState(null);
@@ -66,8 +67,8 @@ export function PlannerProvider({ children }) {
   const todayKey = getTodayKey();
   const userRef = useRef(null);
   userRef.current = user;
-  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, settings });
-  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, settings };
+  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings });
+  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings };
 
   // Apply appearance tokens to <html>
   useEffect(() => {
@@ -100,9 +101,9 @@ export function PlannerProvider({ children }) {
   // Mirror state to localStorage when in local mode (not signed into cloud)
   useEffect(() => {
     if (!user) {
-      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, settings });
+      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings });
     }
-  }, [user, tasks, events, habits, habitLogs, dailyNotes, settings]);
+  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -122,6 +123,7 @@ export function PlannerProvider({ children }) {
           setHabits(local.habits);
           setHabitLogs(local.habitLogs);
           setDailyNotes(local.dailyNotes);
+          setPlannerPages(local.plannerPages || {});
           setSettings(local.settings);
           setSyncError(null);
         }
@@ -169,6 +171,10 @@ export function PlannerProvider({ children }) {
       },
       onDailyNotes: (map) => {
         setDailyNotes(map);
+        markSettled();
+      },
+      onPlannerPages: (map) => {
+        setPlannerPages(map);
         markSettled();
       },
       onSettings: (remote) => {
@@ -766,22 +772,67 @@ export function PlannerProvider({ children }) {
     showToast('All planner data cleared');
   }, [tasks, events, habits, habitLogs, dailyNotes, handleRemoteWrite, showToast]);
 
+  // Yearly Planner pages (users/{uid}/plannerPages/{pageId})
+  const savePlannerPage = useCallback(
+    (pageId, payload) => {
+      const nowIso = new Date().toISOString();
+      const existing = stateRef.current.plannerPages[pageId] || {};
+      const title = String(payload.title || existing.title || 'Untitled page').trim().slice(0, 160);
+      const record = {
+        ...existing,
+        ...payload,
+        id: pageId,
+        title,
+        createdAt: existing.createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      stateRef.current.plannerPages = { ...stateRef.current.plannerPages, [pageId]: record };
+      setPlannerPages((prev) => ({ ...prev, [pageId]: record }));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'plannerPages', pageId, record));
+      return record;
+    },
+    [handleRemoteWrite]
+  );
+
+  const deletePlannerPage = useCallback(
+    (pageId) => {
+      const removed = stateRef.current.plannerPages[pageId];
+      if (!removed) return;
+      const nextMap = { ...stateRef.current.plannerPages };
+      delete nextMap[pageId];
+      stateRef.current.plannerPages = nextMap;
+      setPlannerPages(nextMap);
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'plannerPages', pageId));
+      showToast('Page deleted', {
+        actionLabel: 'Undo',
+        onAction: () => {
+          stateRef.current.plannerPages = { ...stateRef.current.plannerPages, [pageId]: removed };
+          setPlannerPages((prev) => ({ ...prev, [pageId]: removed }));
+          handleRemoteWrite((uid) => remotePutDoc(uid, 'plannerPages', pageId, removed));
+        },
+      });
+    },
+    [handleRemoteWrite, showToast]
+  );
+
   // JSON Export / Import
   const exportData = useCallback(() => {
-    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, settings });
+    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings });
     downloadJsonFile(payload, `q-planner-backup-${todayKey}.json`);
     showToast('Backup exported as JSON', { tone: 'success' });
-  }, [tasks, events, habits, habitLogs, dailyNotes, settings, todayKey, showToast]);
+  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings, todayKey, showToast]);
 
   const importData = useCallback(
     async (jsonText) => {
       const parsed = parseAndValidateImport(jsonText);
       const nextSettings = parsed.settings ? { ...DEFAULT_SETTINGS, ...parsed.settings } : settings;
+      const nextPages = parsed.plannerPages || {};
       setTasks(parsed.tasks);
       setEvents(parsed.events);
       setHabits(parsed.habits);
       setHabitLogs(parsed.habitLogs);
       setDailyNotes(parsed.dailyNotes);
+      setPlannerPages(nextPages);
       setSettings(nextSettings);
 
       const ops = [
@@ -790,6 +841,7 @@ export function PlannerProvider({ children }) {
         ...habits.map((h) => ({ type: 'delete', col: 'habits', id: h.id })),
         ...Object.keys(habitLogs).map((dk) => ({ type: 'delete', col: 'habitLogs', id: dk })),
         ...Object.keys(dailyNotes).map((dk) => ({ type: 'delete', col: 'dailyNotes', id: dk })),
+        ...Object.keys(plannerPages).map((pid) => ({ type: 'delete', col: 'plannerPages', id: pid })),
         ...parsed.tasks.map((t) => ({ type: 'set', col: 'tasks', id: t.id, data: t })),
         ...parsed.events.map((e) => ({ type: 'set', col: 'events', id: e.id, data: e })),
         ...parsed.habits.map((h) => ({ type: 'set', col: 'habits', id: h.id, data: h })),
@@ -805,6 +857,12 @@ export function PlannerProvider({ children }) {
           id: dk,
           data,
         })),
+        ...Object.entries(nextPages).map(([pid, data]) => ({
+          type: 'set',
+          col: 'plannerPages',
+          id: pid,
+          data,
+        })),
         { type: 'set', col: 'meta', id: 'settings', data: nextSettings },
       ];
       await handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
@@ -814,7 +872,7 @@ export function PlannerProvider({ children }) {
       );
       return EMPTY_STATE;
     },
-    [tasks, events, habits, habitLogs, dailyNotes, settings, handleRemoteWrite, showToast]
+    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings, handleRemoteWrite, showToast]
   );
 
   // Derived real stats (XP, level, streaks, daily completion)
@@ -844,6 +902,7 @@ export function PlannerProvider({ children }) {
       habits,
       habitLogs,
       dailyNotes,
+      plannerPages,
       settings,
       todayKey,
       hasAnyData,
@@ -877,6 +936,8 @@ export function PlannerProvider({ children }) {
       setHabitProgress,
       pourWater,
       updateDailyNote,
+      savePlannerPage,
+      deletePlannerPage,
       loadDemoData,
       resetDemoData,
       clearAllData,
@@ -884,12 +945,13 @@ export function PlannerProvider({ children }) {
       importData,
     }),
     [
-      tasks, events, habits, habitLogs, dailyNotes, settings, todayKey,
+      tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings, todayKey,
       hasAnyData, hasDemoData, displayName, xp, streaks,
       user, authLoading, dataLoading, isOnline, syncStatus,
       signIn, signOut, updateSettings, addTask, updateTask, toggleTaskComplete,
       deleteTask, addEvent, updateEvent, deleteEvent, addHabit, updateHabit,
-      deleteHabit, toggleHabitCompletion, setHabitProgress, pourWater, updateDailyNote, loadDemoData,
+      deleteHabit, toggleHabitCompletion, setHabitProgress, pourWater, updateDailyNote,
+      savePlannerPage, deletePlannerPage, loadDemoData,
       resetDemoData, clearAllData, exportData, importData,
     ]
   );

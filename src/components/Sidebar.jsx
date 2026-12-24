@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Home,
+  LayoutGrid,
   LayoutList,
   Plus,
   Settings,
@@ -14,12 +15,13 @@ import {
 import { ProgressRing } from './ProgressRing';
 import { usePlanner } from '../context/PlannerContext';
 
-// Version 1 navigation strictly limited to built pages
+// Navigation items for built pages
 export const NAV_ITEMS = [
   { id: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
   { id: 'daily', label: 'Daily Planner', shortLabel: 'Daily', icon: LayoutList },
   { id: 'calendar', label: 'Calendar', shortLabel: 'Calendar', icon: Calendar },
   { id: 'habits', label: 'Habits', shortLabel: 'Habits', icon: Sprout },
+  { id: 'yearly', label: 'Yearly Planner', shortLabel: 'Yearly', icon: LayoutGrid },
   { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
 ];
 

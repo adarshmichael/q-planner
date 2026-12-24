@@ -16,6 +16,7 @@ import { DailyPlannerPage } from './pages/DailyPlannerPage';
 import { HabitsPage } from './pages/HabitsPage';
 import { HomePage } from './pages/HomePage';
 import { SettingsPage } from './pages/SettingsPage';
+import { YearlyPlannerPage } from './pages/YearlyPlannerPage';
 import { formatDayHeading } from './utils/dateUtils';
 
 function PlannerShell() {
@@ -26,7 +27,7 @@ function PlannerShell() {
   const [activePage, setActivePage] = useState(() => {
     try {
       const hash = window.location.hash.replace('#', '');
-      if (['home', 'daily', 'calendar', 'habits', 'settings'].includes(hash)) return hash;
+      if (['home', 'daily', 'calendar', 'habits', 'yearly', 'settings'].includes(hash)) return hash;
     } catch {
       // ignore
     }
@@ -236,6 +237,12 @@ function PlannerShell() {
                   key="habits"
                   onOpenQuickAdd={openQuickAdd}
                   onEditItem={openEditItem}
+                />
+              )}
+              {activePage === 'yearly' && (
+                <YearlyPlannerPage
+                  key="yearly"
+                  onNavigate={navigate}
                 />
               )}
               {activePage === 'settings' && (

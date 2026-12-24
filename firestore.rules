@@ -57,6 +57,14 @@ service cloud.firestore {
               && request.resource.data.steps >= 0
               && request.resource.data.steps <= 150000));
       }
+
+      match /plannerPages/{pageId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 160;
+      }
     }
 
     // Deny everything else explicitly

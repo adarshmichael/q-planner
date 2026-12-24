@@ -26,6 +26,7 @@ export function subscribeUserData(uid, callbacks) {
     habits: { pending: false, fromCache: false },
     habitLogs: { pending: false, fromCache: false },
     dailyNotes: { pending: false, fromCache: false },
+    plannerPages: { pending: false, fromCache: false },
     settings: { pending: false, fromCache: false },
   };
 
@@ -90,6 +91,20 @@ export function subscribeUserData(uid, callbacks) {
           map[d.id] = d.data();
         });
         callbacks.onDailyNotes(map);
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userCol(uid, 'plannerPages'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.plannerPages = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        const map = {};
+        snap.docs.forEach((d) => {
+          map[d.id] = d.data();
+        });
+        callbacks.onPlannerPages?.(map);
         emitSyncMeta();
       },
       (err) => callbacks.onError?.(err)

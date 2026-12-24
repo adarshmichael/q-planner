@@ -21,6 +21,7 @@ export const EMPTY_STATE = {
   habits: [],
   habitLogs: {},
   dailyNotes: {},
+  plannerPages: {},
   settings: DEFAULT_SETTINGS,
 };
 
@@ -35,6 +36,7 @@ export function loadLocalState() {
       habits: Array.isArray(parsed.habits) ? parsed.habits : [],
       habitLogs: parsed.habitLogs && typeof parsed.habitLogs === 'object' ? parsed.habitLogs : {},
       dailyNotes: parsed.dailyNotes && typeof parsed.dailyNotes === 'object' ? parsed.dailyNotes : {},
+      plannerPages: parsed.plannerPages && typeof parsed.plannerPages === 'object' ? parsed.plannerPages : {},
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
     };
   } catch {
@@ -50,10 +52,10 @@ export function saveLocalState(state) {
   }
 }
 
-export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, settings }) {
+export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages = {}, settings }) {
   return {
     app: 'Q Planner',
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     data: {
       tasks,
@@ -61,6 +63,7 @@ export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNote
       habits,
       habitLogs,
       dailyNotes,
+      plannerPages,
       settings,
     },
   };
@@ -128,12 +131,16 @@ export function parseAndValidateImport(jsonText) {
       ? { ...DEFAULT_SETTINGS, ...root.settings }
       : null;
 
+  const cleanPlannerPages =
+    root.plannerPages && typeof root.plannerPages === 'object' ? root.plannerPages : {};
+
   return {
     tasks: cleanTasks,
     events: cleanEvents,
     habits: cleanHabits,
     habitLogs: cleanHabitLogs,
     dailyNotes: cleanDailyNotes,
+    plannerPages: cleanPlannerPages,
     settings: cleanSettings,
   };
 }

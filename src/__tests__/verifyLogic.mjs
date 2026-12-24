@@ -27,6 +27,14 @@ import {
 import { normalizeDailyNote, normalizeHabit, normalizeTask } from '../utils/schemas.js';
 import fs from 'node:fs';
 import { computeOverlapLayout, snapMinutes } from '../utils/calendarLayout.js';
+import {
+  BUILT_IN_PAGES,
+  PAPER_STYLES,
+  YEARLY_CATEGORIES,
+  buildPageStorageKey,
+  getLinkedPagesCount,
+} from '../utils/yearlyCatalog.js';
+import { formatFileSize } from '../services/pdfStore.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -221,5 +229,23 @@ const gitignore = fs.readFileSync('.gitignore', 'utf8');
 assert.match(gitignore, /^\.env$/m);
 assert.match(gitignore, /^\.env\.\*$/m);
 assert.match(gitignore, /^!\.env\.example$/m);
+
+// 12. Phase 6 Yearly Planner catalog, paper styles & backward-compat import
+assert.equal(PAPER_STYLES.length, 12);
+assert.deepEqual(YEARLY_CATEGORIES.map((c) => c.id), ['yearly', 'finance', 'nutrition', 'personal', 'productivity']);
+for (const cat of YEARLY_CATEGORIES) {
+  assert.ok(BUILT_IN_PAGES.some((p) => p.category === cat.id), `Missing category: ${cat.id}`);
+}
+assert.equal(buildPageStorageKey('fin_monthly', 2027, 0), 'fin_monthly__2027__m0');
+assert.equal(buildPageStorageKey('yearly_goals', 2027, null), 'yearly_goals__2027');
+assert.equal(getLinkedPagesCount([]), BUILT_IN_PAGES.length + 12);
+assert.equal(getLinkedPagesCount([{ id: 'c1' }]), BUILT_IN_PAGES.length + 13);
+assert.equal(formatFileSize(512), '512 B');
+assert.equal(formatFileSize(2048), '2.0 KB');
+assert.equal(formatFileSize(2 * 1024 * 1024), '2.0 MB');
+
+// Legacy JSON backup without plannerPages still imports cleanly
+const legacy = parseAndValidateImport(JSON.stringify({ tasks: demo.tasks, events: demo.events, habits: demo.habits }));
+assert.deepEqual(legacy.plannerPages, {});
 
 console.log('ALL_CHECKS_PASSED');
