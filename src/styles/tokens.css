@@ -1,0 +1,128 @@
+/* Q Planner — Editorial Cherry Blossom Design Tokens */
+
+:root {
+  /* Brand & Core Palette (from RULES.md) */
+  --bg: #FFF0F3;
+  --bg-secondary: #FCE7EC;
+  --burgundy: #7D204B;
+  --burgundy-hover: #67183D;
+  --deep-wine: #48172F;
+  --accent: #B52C69;
+  --blossom: #F6B7C9;
+  --blush: #FADCE5;
+  --card: #FFFBFC;
+  --card-translucent: rgba(255, 251, 252, 0.9);
+  --card-soft: #FEF4F6;
+
+  /* Pastel Category Accents */
+  --lavender: #E8DFF1;
+  --lavender-ink: #523970;
+  --sky: #DCECF5;
+  --sky-ink: #275672;
+  --green: #DCE9D2;
+  --green-ink: #35572C;
+  --peach: #FBE4D8;
+  --peach-ink: #7A3D22;
+  --blush-ink: #7D204B;
+  --gold: #C99B43;
+  --gold-soft: #F7EFE0;
+
+  /* Typography Ink & Borders */
+  --text: #3C2632;
+  --text-secondary: #8A7180;
+  --text-muted: #A48C99;
+  --border: #EEDCE3;
+  --border-strong: #E1C4D0;
+
+  /* Semantic Status */
+  --success: #3F7A4D;
+  --success-bg: #E6F2E8;
+  --danger: #A62E4E;
+  --danger-bg: #FDE9EE;
+  --warning: #9C7120;
+  --warning-bg: #FBF1DE;
+
+  /* Typography Families */
+  --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Radius Scale */
+  --radius-card: 22px;
+  --radius-card-lg: 26px;
+  --radius-card-sm: 18px;
+  --radius-input: 16px;
+  --radius-pill: 999px;
+
+  /* Soft Shadows (no heavy dark drops) */
+  --shadow-xs: 0 1px 3px rgba(72, 23, 47, 0.04);
+  --shadow-card: 0 4px 20px rgba(72, 23, 47, 0.055), 0 1px 2px rgba(72, 23, 47, 0.03);
+  --shadow-card-hover: 0 8px 28px rgba(72, 23, 47, 0.09), 0 2px 6px rgba(72, 23, 47, 0.04);
+  --shadow-floating: 0 12px 34px rgba(72, 23, 47, 0.12), 0 2px 6px rgba(72, 23, 47, 0.05);
+  --shadow-burgundy: 0 6px 18px rgba(125, 32, 75, 0.24);
+  --shadow-modal: 0 24px 64px rgba(48, 16, 32, 0.22);
+
+  /* Layout */
+  --sidebar-collapsed: 64px;
+  --sidebar-expanded: 228px;
+  --sidebar-gap: 14px;
+  --mobile-nav-height: 70px;
+  --content-max: 1220px;
+
+  /* Density Scale (customizable in Settings > Appearance) */
+  --space-card: 24px;
+  --space-grid: 20px;
+
+  /* Motion */
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 150ms;
+  --duration-base: 240ms;
+  --duration-slow: 400ms;
+
+  /* Focus ring */
+  --focus-ring: 0 0 0 3px rgba(181, 44, 105, 0.22);
+}
+
+/* Soft ivory / parchment warm theme option (Appearance setting) */
+[data-paper='ivory'] {
+  --bg: #FAF3F0;
+  --bg-secondary: #F4E8E3;
+  --card: #FFFEFC;
+  --card-soft: #F9F2EE;
+  --border: #E8DAD4;
+  --border-strong: #DAC7C0;
+}
+
+/* Mist calm theme option (still rooted in editorial cherry palette) */
+[data-paper='mist'] {
+  --bg: #F5F1F6;
+  --bg-secondary: #ECE5EF;
+  --card: #FEFCFF;
+  --card-soft: #F5EFF7;
+  --border: #E5DAE9;
+  --border-strong: #D6C6DC;
+}
+
+/* Compact density option */
+[data-density='compact'] {
+  --space-card: 18px;
+  --space-grid: 14px;
+}
+
+/* Reduced motion support */
+[data-motion='reduced'] *,
+[data-motion='reduced'] *::before,
+[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,147 @@
+// User-isolated Firestore CRUD & real-time listeners (Spark Plan)
+import {
+  collection,
+  doc,
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  writeBatch,
+} from 'firebase/firestore';
+import { db } from './firebase';
+
+function userCol(uid, name) {
+  return collection(db, 'users', uid, name);
+}
+
+function userDoc(uid, colName, docId) {
+  return doc(db, 'users', uid, colName, docId);
+}
+
+export function subscribeUserData(uid, callbacks) {
+  if (!db || !uid) return () => {};
+
+  const snapshotMeta = {
+    tasks: { pending: false, fromCache: false },
+    events: { pending: false, fromCache: false },
+    habits: { pending: false, fromCache: false },
+    habitLogs: { pending: false, fromCache: false },
+    dailyNotes: { pending: false, fromCache: false },
+    settings: { pending: false, fromCache: false },
+  };
+
+  function emitSyncMeta() {
+    const anyPending = Object.values(snapshotMeta).some((m) => m.pending);
+    const anyCache = Object.values(snapshotMeta).some((m) => m.fromCache);
+    callbacks.onSyncMeta?.({ pending: anyPending, fromCache: anyCache });
+  }
+
+  const unsubs = [
+    onSnapshot(
+      userCol(uid, 'tasks'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.tasks = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        callbacks.onTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userCol(uid, 'events'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.events = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        callbacks.onEvents(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userCol(uid, 'habits'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.habits = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        callbacks.onHabits(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userCol(uid, 'habitLogs'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.habitLogs = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        const map = {};
+        snap.docs.forEach((d) => {
+          map[d.id] = d.data();
+        });
+        callbacks.onHabitLogs(map);
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userCol(uid, 'dailyNotes'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.dailyNotes = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        const map = {};
+        snap.docs.forEach((d) => {
+          map[d.id] = d.data();
+        });
+        callbacks.onDailyNotes(map);
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userDoc(uid, 'meta', 'settings'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.settings = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        if (snap.exists()) {
+          callbacks.onSettings(snap.data());
+        }
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+  ];
+
+  return () => unsubs.forEach((fn) => fn());
+}
+
+export async function remotePutDoc(uid, colName, docId, data) {
+  if (!db || !uid) return;
+  await setDoc(userDoc(uid, colName, docId), data, { merge: true });
+}
+
+export async function remoteDeleteDoc(uid, colName, docId) {
+  if (!db || !uid) return;
+  await deleteDoc(userDoc(uid, colName, docId));
+}
+
+export async function remotePutSettings(uid, settings) {
+  if (!db || !uid) return;
+  await setDoc(userDoc(uid, 'meta', 'settings'), settings, { merge: true });
+}
+
+export async function remoteBatchWrite(uid, ops) {
+  if (!db || !uid || !ops.length) return;
+  // Firestore batch limit is 500 ops; chunk safely
+  for (let i = 0; i < ops.length; i += 400) {
+    const batch = writeBatch(db);
+    const slice = ops.slice(i, i + 400);
+    for (const op of slice) {
+      const ref = op.col === 'meta'
+        ? userDoc(uid, 'meta', op.id)
+        : userDoc(uid, op.col, op.id);
+      if (op.type === 'delete') {
+        batch.delete(ref);
+      } else {
+        batch.set(ref, op.data, { merge: Boolean(op.merge) });
+      }
+    }
+    await batch.commit();
+  }
+}

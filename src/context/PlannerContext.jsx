@@ -1,0 +1,904 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
+import {
+  auth,
+  isFirebaseConfigured,
+  signInWithGoogle,
+  signOutUser,
+} from '../services/firebase';
+import {
+  remoteBatchWrite,
+  remoteDeleteDoc,
+  remotePutDoc,
+  remotePutSettings,
+  subscribeUserData,
+} from '../services/firestoreSync';
+import {
+  DEFAULT_SETTINGS,
+  EMPTY_STATE,
+  buildExportPayload,
+  downloadJsonFile,
+  loadLocalState,
+  parseAndValidateImport,
+  saveLocalState,
+} from '../services/storageService';
+import { buildDemoData } from '../utils/demoData';
+import { getTodayKey } from '../utils/dateUtils';
+import {
+  HABIT_XP,
+  TASK_XP,
+  calculateStreaks,
+  calculateXP,
+  getNextRecurrenceDate,
+} from '../utils/gamification';
+import { normalizeHabit, normalizeTask } from '../utils/schemas';
+import { useToast } from './ToastContext';
+
+const PlannerContext = createContext(null);
+
+function makeId(prefix) {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return `${prefix}_${crypto.randomUUID().slice(0, 10)}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function PlannerProvider({ children }) {
+  const { showToast } = useToast();
+  const initialLocal = useMemo(() => loadLocalState(), []);
+
+  const [tasks, setTasks] = useState(initialLocal.tasks);
+  const [events, setEvents] = useState(initialLocal.events);
+  const [habits, setHabits] = useState(initialLocal.habits);
+  const [habitLogs, setHabitLogs] = useState(initialLocal.habitLogs);
+  const [dailyNotes, setDailyNotes] = useState(initialLocal.dailyNotes);
+  const [settings, setSettings] = useState(initialLocal.settings);
+
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [syncMeta, setSyncMeta] = useState({ pending: false, fromCache: false });
+  const [syncError, setSyncError] = useState(null);
+
+  const todayKey = getTodayKey();
+  const userRef = useRef(null);
+  userRef.current = user;
+  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, settings });
+  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, settings };
+
+  // Apply appearance tokens to <html>
+  useEffect(() => {
+    const html = document.documentElement;
+    html.setAttribute('data-paper', settings.paperTheme || 'blossom');
+    html.setAttribute('data-density', settings.density || 'comfortable');
+    html.setAttribute('data-motion', settings.reducedMotion ? 'reduced' : 'normal');
+  }, [settings.paperTheme, settings.density, settings.reducedMotion]);
+
+  // Listen to browser online / offline events
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      if (userRef.current) {
+        showToast('Back online — syncing changes');
+      }
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+      showToast('You are offline — changes save locally');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [showToast]);
+
+  // Mirror state to localStorage when in local mode (not signed into cloud)
+  useEffect(() => {
+    if (!user) {
+      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, settings });
+    }
+  }, [user, tasks, events, habits, habitLogs, dailyNotes, settings]);
+
+  // Firebase Auth listener
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthLoading(false);
+      return undefined;
+    }
+    const unsub = onAuthStateChanged(
+      auth,
+      (fbUser) => {
+        setUser(fbUser || null);
+        setAuthLoading(false);
+        if (!fbUser) {
+          const local = loadLocalState();
+          setTasks(local.tasks);
+          setEvents(local.events);
+          setHabits(local.habits);
+          setHabitLogs(local.habitLogs);
+          setDailyNotes(local.dailyNotes);
+          setSettings(local.settings);
+          setSyncError(null);
+        }
+      },
+      (err) => {
+        setSyncError(err?.message || 'Authentication error');
+        setAuthLoading(false);
+      }
+    );
+    return unsub;
+  }, []);
+
+  // Firestore real-time subscription when signed in
+  useEffect(() => {
+    if (!isFirebaseConfigured || !user?.uid) {
+      setDataLoading(false);
+      return undefined;
+    }
+    setDataLoading(true);
+    setSyncError(null);
+    let settled = false;
+    const markSettled = () => {
+      if (!settled) {
+        settled = true;
+        setDataLoading(false);
+      }
+    };
+
+    const unsub = subscribeUserData(user.uid, {
+      onTasks: (list) => {
+        setTasks(list);
+        markSettled();
+      },
+      onEvents: (list) => {
+        setEvents(list);
+        markSettled();
+      },
+      onHabits: (list) => {
+        setHabits(list);
+        markSettled();
+      },
+      onHabitLogs: (map) => {
+        setHabitLogs(map);
+        markSettled();
+      },
+      onDailyNotes: (map) => {
+        setDailyNotes(map);
+        markSettled();
+      },
+      onSettings: (remote) => {
+        setSettings((prev) => ({ ...prev, ...remote }));
+        markSettled();
+      },
+      onSyncMeta: (meta) => setSyncMeta(meta),
+      onError: (err) => {
+        setSyncError(err?.message || 'Could not sync with Firestore.');
+        setDataLoading(false);
+      },
+    });
+
+    const fallbackTimer = setTimeout(markSettled, 2500);
+    return () => {
+      clearTimeout(fallbackTimer);
+      unsub();
+    };
+  }, [user?.uid]);
+
+  // Derived sync status label
+  const syncStatus = useMemo(() => {
+    if (!isFirebaseConfigured) return { state: 'offline', label: 'Local mode', detail: 'Saved on this device' };
+    if (syncError) return { state: 'error', label: 'Sync error', detail: syncError };
+    if (!user) return { state: 'offline', label: 'Not signed in', detail: 'Sign in for cloud sync' };
+    if (!isOnline) return { state: 'offline', label: 'Offline', detail: 'Changes queued locally' };
+    if (syncMeta.pending) return { state: 'syncing', label: 'Syncing...', detail: 'Saving to cloud' };
+    if (syncMeta.fromCache) return { state: 'syncing', label: 'Cached', detail: 'Refreshing from cloud' };
+    return { state: 'synced', label: 'Synced', detail: 'Up to date across devices' };
+  }, [syncError, user, isOnline, syncMeta.pending, syncMeta.fromCache]);
+
+  const handleRemoteWrite = useCallback(
+    async (fn) => {
+      if (!userRef.current?.uid || !isFirebaseConfigured) return;
+      try {
+        await fn(userRef.current.uid);
+        setSyncError(null);
+      } catch (err) {
+        setSyncError(err?.message || 'Write failed');
+        showToast('Sync error — change saved locally', { tone: 'error' });
+      }
+    },
+    [showToast]
+  );
+
+  // Auth actions
+  const signIn = useCallback(async () => {
+    try {
+      await signInWithGoogle();
+      showToast('Signed in with Google', { tone: 'success' });
+    } catch (err) {
+      if (err?.code === 'auth/popup-closed-by-user') return;
+      showToast(err?.message || 'Google sign-in failed', { tone: 'error' });
+    }
+  }, [showToast]);
+
+  const signOut = useCallback(async () => {
+    try {
+      await signOutUser();
+      showToast('Signed out');
+    } catch (err) {
+      showToast(err?.message || 'Could not sign out', { tone: 'error' });
+    }
+  }, [showToast]);
+
+  // Settings
+  const updateSettings = useCallback(
+    (patch) => {
+      const next = { ...stateRef.current.settings, ...patch, updatedAt: new Date().toISOString() };
+      stateRef.current.settings = next;
+      setSettings(next);
+      handleRemoteWrite((uid) => remotePutSettings(uid, next));
+    },
+    [handleRemoteWrite]
+  );
+
+  // Tasks CRUD + XP Undo + Recurrence auto-spawn
+  const addTask = useCallback(
+    (input) => {
+      const nowIso = new Date().toISOString();
+      const task = normalizeTask(
+        {
+          id: makeId('task'),
+          title: input.title,
+          date: input.date ?? todayKey,
+          dueDate: input.dueDate ?? input.date ?? todayKey,
+          scheduledTime: input.scheduledTime || '',
+          durationMin: input.durationMin,
+          priority: Boolean(input.priority),
+          priorityLevel: input.priorityLevel || (input.priority ? 'high' : 'medium'),
+          category: input.category || 'blush',
+          recurrence: input.recurrence || 'none',
+          subtasks: input.subtasks || [],
+          completed: false,
+          completedDate: null,
+          notes: input.notes || '',
+          spawnedNext: false,
+          isDemo: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        makeId('task')
+      );
+      stateRef.current.tasks = [task, ...stateRef.current.tasks];
+      setTasks((prev) => [task, ...prev]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'tasks', task.id, task));
+      return task;
+    },
+    [todayKey, handleRemoteWrite]
+  );
+
+  const updateTask = useCallback(
+    (id, patch) => {
+      const target = stateRef.current.tasks.find((t) => t.id === id);
+      if (!target) return;
+      const updatedDoc = { ...target, ...patch, updatedAt: new Date().toISOString() };
+      stateRef.current.tasks = stateRef.current.tasks.map((t) => (t.id === id ? updatedDoc : t));
+      setTasks((prev) => prev.map((t) => (t.id === id ? updatedDoc : t)));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'tasks', id, updatedDoc));
+    },
+    [handleRemoteWrite]
+  );
+
+  const toggleTaskComplete = useCallback(
+    (id, dateKey = todayKey, options = {}) => {
+      const target = stateRef.current.tasks.find((t) => t.id === id);
+      if (!target) return;
+      const nextCompleted = !target.completed;
+      const completedDate = nextCompleted ? (dateKey || target.date || todayKey) : null;
+
+      let spawnedTask = null;
+      const shouldSpawn =
+        nextCompleted &&
+        target.recurrence &&
+        target.recurrence !== 'none' &&
+        !target.spawnedNext;
+
+      if (shouldSpawn) {
+        const nextDate = getNextRecurrenceDate(target.date || todayKey, target.recurrence);
+        if (nextDate) {
+          const nowIso = new Date().toISOString();
+          spawnedTask = normalizeTask({
+            ...target,
+            id: makeId('task'),
+            date: nextDate,
+            dueDate: target.dueDate ? getNextRecurrenceDate(target.dueDate, target.recurrence) || nextDate : nextDate,
+            completed: false,
+            completedDate: null,
+            spawnedNext: false,
+            subtasks: (target.subtasks || []).map((s) => ({ ...s, done: false })),
+            isDemo: false,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        }
+      }
+
+      const updatedDoc = {
+        ...target,
+        completed: nextCompleted,
+        completedDate,
+        spawnedNext: target.spawnedNext || Boolean(spawnedTask),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const nextList = stateRef.current.tasks.map((t) => (t.id === id ? updatedDoc : t));
+      if (spawnedTask) nextList.unshift(spawnedTask);
+      stateRef.current.tasks = nextList;
+      setTasks(nextList);
+
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'tasks', id, updatedDoc));
+      if (spawnedTask) {
+        handleRemoteWrite((uid) => remotePutDoc(uid, 'tasks', spawnedTask.id, spawnedTask));
+      }
+
+      if (!options.silent) {
+        const msg = nextCompleted
+          ? spawnedTask
+            ? `Task done · +${TASK_XP} XP · Next scheduled`
+            : `Task done · +${TASK_XP} XP`
+          : `Undone · −${TASK_XP} XP`;
+        showToast(msg, {
+          tone: nextCompleted ? 'success' : 'default',
+          actionLabel: 'Undo',
+          onAction: () => {
+            const reverted = {
+              ...updatedDoc,
+              completed: !nextCompleted,
+              completedDate: !nextCompleted ? (target.completedDate || target.date || todayKey) : null,
+              spawnedNext: target.spawnedNext || false,
+              updatedAt: new Date().toISOString(),
+            };
+            const list = stateRef.current.tasks
+              .filter((t) => !(spawnedTask && t.id === spawnedTask.id))
+              .map((t) => (t.id === id ? reverted : t));
+            stateRef.current.tasks = list;
+            setTasks(list);
+            handleRemoteWrite((uid) => remotePutDoc(uid, 'tasks', id, reverted));
+            if (spawnedTask) {
+              handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'tasks', spawnedTask.id));
+            }
+          },
+        });
+      }
+    },
+    [todayKey, handleRemoteWrite, showToast]
+  );
+
+  const deleteTask = useCallback(
+    (id) => {
+      const removed = stateRef.current.tasks.find((t) => t.id === id);
+      setTasks((prev) => prev.filter((t) => t.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'tasks', id));
+      if (removed) {
+        showToast('Task deleted', {
+          actionLabel: 'Undo',
+          onAction: () => {
+            setTasks((prev) => [removed, ...prev]);
+            handleRemoteWrite((uid) => remotePutDoc(uid, 'tasks', removed.id, removed));
+          },
+        });
+      }
+    },
+    [handleRemoteWrite, showToast]
+  );
+
+  // Events CRUD
+  const addEvent = useCallback(
+    (input) => {
+      const nowIso = new Date().toISOString();
+      const ev = {
+        id: makeId('event'),
+        title: input.title.trim(),
+        date: input.date || todayKey,
+        startTime: input.startTime || '09:00',
+        durationMin: Number(input.durationMin) > 0 ? Number(input.durationMin) : 60,
+        location: (input.location || '').trim(),
+        notes: (input.notes || '').trim(),
+        category: input.category || 'blush',
+        isDemo: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      setEvents((prev) => [...prev, ev]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'events', ev.id, ev));
+      return ev;
+    },
+    [todayKey, handleRemoteWrite]
+  );
+
+  const updateEvent = useCallback(
+    (id, patch) => {
+      const target = stateRef.current.events.find((e) => e.id === id);
+      if (!target) return;
+      const updatedDoc = { ...target, ...patch, updatedAt: new Date().toISOString() };
+      setEvents((prev) => prev.map((e) => (e.id === id ? updatedDoc : e)));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'events', id, updatedDoc));
+    },
+    [handleRemoteWrite]
+  );
+
+  const deleteEvent = useCallback(
+    (id) => {
+      const removed = stateRef.current.events.find((e) => e.id === id);
+      setEvents((prev) => prev.filter((e) => e.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'events', id));
+      if (removed) {
+        showToast('Event deleted', {
+          actionLabel: 'Undo',
+          onAction: () => {
+            setEvents((prev) => [...prev, removed]);
+            handleRemoteWrite((uid) => remotePutDoc(uid, 'events', removed.id, removed));
+          },
+        });
+      }
+    },
+    [handleRemoteWrite, showToast]
+  );
+
+  // Habits CRUD + Completion Log + Measurable Progress
+  const addHabit = useCallback(
+    (input) => {
+      const nowIso = new Date().toISOString();
+      const id = makeId('habit');
+      const habit = normalizeHabit(
+        {
+          ...input,
+          id,
+          isDemo: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        id
+      );
+      stateRef.current.habits = [...stateRef.current.habits, habit];
+      setHabits((prev) => [...prev, habit]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'habits', habit.id, habit));
+      return habit;
+    },
+    [handleRemoteWrite]
+  );
+
+  const updateHabit = useCallback(
+    (id, patch) => {
+      const target = stateRef.current.habits.find((h) => h.id === id);
+      if (!target) return;
+      const updatedDoc = normalizeHabit({ ...target, ...patch, updatedAt: new Date().toISOString() }, id);
+      stateRef.current.habits = stateRef.current.habits.map((h) => (h.id === id ? updatedDoc : h));
+      setHabits((prev) => prev.map((h) => (h.id === id ? updatedDoc : h)));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'habits', id, updatedDoc));
+    },
+    [handleRemoteWrite]
+  );
+
+  const deleteHabit = useCallback(
+    (id) => {
+      const removed = stateRef.current.habits.find((h) => h.id === id);
+      setHabits((prev) => prev.filter((h) => h.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'habits', id));
+      if (removed) {
+        showToast('Habit deleted', {
+          actionLabel: 'Undo',
+          onAction: () => {
+            setHabits((prev) => [...prev, removed]);
+            handleRemoteWrite((uid) => remotePutDoc(uid, 'habits', removed.id, removed));
+          },
+        });
+      }
+    },
+    [handleRemoteWrite, showToast]
+  );
+
+  const toggleHabitCompletion = useCallback(
+    (habitId, dateKey = todayKey, options = {}) => {
+      const existingLog = stateRef.current.habitLogs[dateKey] || { date: dateKey, entries: {} };
+      const currentlyDone = Boolean(existingLog.entries?.[habitId]?.done);
+      const nextDone = !currentlyDone;
+      const nowIso = new Date().toISOString();
+
+      const nextEntries = { ...(existingLog.entries || {}) };
+      const prevEntry = existingLog.entries?.[habitId];
+      if (nextDone) {
+        const habit = stateRef.current.habits.find((h) => h.id === habitId);
+        nextEntries[habitId] = {
+          done: true,
+          value: habit?.targetCount || 1,
+          completedAt: nowIso,
+        };
+      } else {
+        delete nextEntries[habitId];
+      }
+
+      const updatedLog = { date: dateKey, entries: nextEntries, updatedAt: nowIso };
+      stateRef.current.habitLogs = { ...stateRef.current.habitLogs, [dateKey]: updatedLog };
+      setHabitLogs((prev) => ({ ...prev, [dateKey]: updatedLog }));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'habitLogs', dateKey, updatedLog));
+
+      if (!options.silent) {
+        showToast(
+          nextDone ? `Habit kept · +${HABIT_XP} XP` : `Undone · −${HABIT_XP} XP`,
+          {
+            tone: nextDone ? 'success' : 'default',
+            actionLabel: 'Undo',
+            onAction: () => {
+              const latestLog = stateRef.current.habitLogs[dateKey] || { date: dateKey, entries: {} };
+              const revertedEntries = { ...(latestLog.entries || {}) };
+              if (currentlyDone && prevEntry) {
+                revertedEntries[habitId] = prevEntry;
+              } else {
+                delete revertedEntries[habitId];
+              }
+              const revertedLog = { date: dateKey, entries: revertedEntries, updatedAt: new Date().toISOString() };
+              stateRef.current.habitLogs = { ...stateRef.current.habitLogs, [dateKey]: revertedLog };
+              setHabitLogs((prev) => ({ ...prev, [dateKey]: revertedLog }));
+              handleRemoteWrite((uid) => remotePutDoc(uid, 'habitLogs', dateKey, revertedLog));
+            },
+          }
+        );
+      }
+    },
+    [todayKey, handleRemoteWrite, showToast]
+  );
+
+  // Daily note / mood / water / sleep / steps / reflection tracker
+  const updateDailyNote = useCallback(
+    (dateKey, patch) => {
+      const current = stateRef.current.dailyNotes[dateKey] || { date: dateKey, note: '', mood: null, water: 0 };
+      const updated = { ...current, ...patch, date: dateKey, updatedAt: new Date().toISOString() };
+      stateRef.current.dailyNotes = { ...stateRef.current.dailyNotes, [dateKey]: updated };
+      setDailyNotes((prev) => ({ ...prev, [dateKey]: updated }));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'dailyNotes', dateKey, updated));
+    },
+    [handleRemoteWrite]
+  );
+
+  // Measurable habit progress updater (auto-marks done & XP when reaching targetCount)
+  const setHabitProgress = useCallback(
+    (habitId, nextValue, dateKey = todayKey, options = {}) => {
+      const habit = stateRef.current.habits.find((h) => h.id === habitId);
+      if (!habit) return;
+      const goal = Math.max(1, Number(habit.targetCount) || 1);
+      const safeVal = Math.max(0, Math.min(goal * 3, Number(nextValue) || 0));
+      const existingLog = stateRef.current.habitLogs[dateKey] || { date: dateKey, entries: {} };
+      const prevEntry = existingLog.entries?.[habitId];
+      const wasDone = Boolean(prevEntry?.done);
+      const nowDone = safeVal >= goal;
+      const nowIso = new Date().toISOString();
+
+      const nextEntries = { ...(existingLog.entries || {}) };
+      if (safeVal === 0 && !nowDone) {
+        delete nextEntries[habitId];
+      } else {
+        nextEntries[habitId] = {
+          done: nowDone,
+          value: safeVal,
+          completedAt: nowDone ? (prevEntry?.completedAt || nowIso) : null,
+        };
+      }
+
+      const updatedLog = { date: dateKey, entries: nextEntries, updatedAt: nowIso };
+      stateRef.current.habitLogs = { ...stateRef.current.habitLogs, [dateKey]: updatedLog };
+      setHabitLogs((prev) => ({ ...prev, [dateKey]: updatedLog }));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'habitLogs', dateKey, updatedLog));
+
+      // Keep dailyNotes.water synced if this is a water habit
+      if ((habit.preset === 'water' || habit.icon === 'droplet') && !options.skipWaterSync) {
+        updateDailyNote(dateKey, { water: safeVal });
+      }
+
+      if (!options.silent && !wasDone && nowDone) {
+        showToast(`${habit.title} goal kept · +${HABIT_XP} XP`, { tone: 'success' });
+      } else if (!options.silent && wasDone && !nowDone) {
+        showToast(`Progress updated · −${HABIT_XP} XP`);
+      }
+    },
+    [todayKey, handleRemoteWrite, updateDailyNote, showToast]
+  );
+
+  // Bidirectional water glass action (syncs dailyNotes.water + water habit if present)
+  const pourWater = useCallback(
+    (dateKey = todayKey, delta = 1) => {
+      const current = Number(stateRef.current.dailyNotes[dateKey]?.water) || 0;
+      const waterHabit = stateRef.current.habits.find((h) => h.preset === 'water' || h.icon === 'droplet');
+      const goal = waterHabit ? Math.max(1, Number(waterHabit.targetCount) || 8) : Math.max(1, Number(stateRef.current.settings.waterGoal) || 8);
+      const next = Math.max(0, Math.min(20, current + delta));
+      if (next === current) return;
+
+      updateDailyNote(dateKey, { water: next });
+
+      if (waterHabit) {
+        setHabitProgress(waterHabit.id, next, dateKey, { skipWaterSync: true, silent: true });
+        if (current < goal && next >= goal) {
+          showToast(`Water goal reached · +${HABIT_XP} XP`, { tone: 'success' });
+        } else if (current >= goal && next < goal) {
+          showToast(`Glass removed · −${HABIT_XP} XP`);
+        } else if (delta > 0) {
+          showToast(`Water logged (${next}/${goal})`);
+        }
+      } else if (delta > 0) {
+        showToast(`Water logged (${next}/${goal})`);
+      }
+    },
+    [todayKey, updateDailyNote, setHabitProgress, showToast]
+  );
+
+  // Demo Data management (idempotent & cleanly separated from user items)
+  const hasDemoData = useMemo(
+    () =>
+      tasks.some((t) => t.isDemo) ||
+      events.some((e) => e.isDemo) ||
+      habits.some((h) => h.isDemo),
+    [tasks, events, habits]
+  );
+
+  const loadDemoData = useCallback(() => {
+    const demo = buildDemoData(todayKey);
+    const mergeById = (existing, incoming) => {
+      const map = new Map(existing.map((i) => [i.id, i]));
+      incoming.forEach((i) => map.set(i.id, i));
+      return Array.from(map.values());
+    };
+
+    const nextTasks = mergeById(tasks, demo.tasks);
+    const nextEvents = mergeById(events, demo.events);
+    const nextHabits = mergeById(habits, demo.habits);
+
+    const nextLogs = { ...habitLogs };
+    for (const [dk, log] of Object.entries(demo.habitLogs)) {
+      nextLogs[dk] = {
+        date: dk,
+        entries: { ...(nextLogs[dk]?.entries || {}), ...log.entries },
+        updatedAt: log.updatedAt,
+      };
+    }
+
+    const nextNotes = { ...dailyNotes };
+    for (const [dk, note] of Object.entries(demo.dailyNotes)) {
+      if (!nextNotes[dk]?.note) nextNotes[dk] = note;
+    }
+
+    setTasks(nextTasks);
+    setEvents(nextEvents);
+    setHabits(nextHabits);
+    setHabitLogs(nextLogs);
+    setDailyNotes(nextNotes);
+
+    const ops = [
+      ...demo.tasks.map((d) => ({ type: 'set', col: 'tasks', id: d.id, data: d })),
+      ...demo.events.map((d) => ({ type: 'set', col: 'events', id: d.id, data: d })),
+      ...demo.habits.map((d) => ({ type: 'set', col: 'habits', id: d.id, data: d })),
+      ...Object.entries(nextLogs)
+        .filter(([dk]) => demo.habitLogs[dk])
+        .map(([dk, data]) => ({ type: 'set', col: 'habitLogs', id: dk, data })),
+      ...Object.entries(demo.dailyNotes).map(([dk, data]) => ({
+        type: 'set',
+        col: 'dailyNotes',
+        id: dk,
+        data: nextNotes[dk],
+      })),
+    ];
+    handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
+    showToast('Demo data loaded', { tone: 'success' });
+  }, [todayKey, tasks, events, habits, habitLogs, dailyNotes, handleRemoteWrite, showToast]);
+
+  const resetDemoData = useCallback(() => {
+    const demoTaskIds = tasks.filter((t) => t.isDemo).map((t) => t.id);
+    const demoEventIds = events.filter((e) => e.isDemo).map((e) => e.id);
+    const demoHabitIds = habits.filter((h) => h.isDemo).map((h) => h.id);
+    const demoHabitIdSet = new Set(demoHabitIds);
+
+    const nextTasks = tasks.filter((t) => !t.isDemo);
+    const nextEvents = events.filter((e) => !e.isDemo);
+    const nextHabits = habits.filter((h) => !h.isDemo);
+
+    const nextLogs = {};
+    const ops = [
+      ...demoTaskIds.map((id) => ({ type: 'delete', col: 'tasks', id })),
+      ...demoEventIds.map((id) => ({ type: 'delete', col: 'events', id })),
+      ...demoHabitIds.map((id) => ({ type: 'delete', col: 'habits', id })),
+    ];
+
+    for (const [dk, log] of Object.entries(habitLogs)) {
+      const kept = {};
+      let removedAny = false;
+      for (const [hid, entry] of Object.entries(log?.entries || {})) {
+        if (entry?.isDemo || demoHabitIdSet.has(hid)) {
+          removedAny = true;
+        } else {
+          kept[hid] = entry;
+        }
+      }
+      if (Object.keys(kept).length > 0) {
+        nextLogs[dk] = { ...log, entries: kept };
+        if (removedAny) ops.push({ type: 'set', col: 'habitLogs', id: dk, data: nextLogs[dk] });
+      } else if (removedAny) {
+        ops.push({ type: 'delete', col: 'habitLogs', id: dk });
+      } else {
+        nextLogs[dk] = log;
+      }
+    }
+
+    const nextNotes = {};
+    for (const [dk, note] of Object.entries(dailyNotes)) {
+      if (note?.isDemo) {
+        ops.push({ type: 'delete', col: 'dailyNotes', id: dk });
+      } else {
+        nextNotes[dk] = note;
+      }
+    }
+
+    setTasks(nextTasks);
+    setEvents(nextEvents);
+    setHabits(nextHabits);
+    setHabitLogs(nextLogs);
+    setDailyNotes(nextNotes);
+
+    handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
+    showToast('Demo data removed');
+  }, [tasks, events, habits, habitLogs, dailyNotes, handleRemoteWrite, showToast]);
+
+  const clearAllData = useCallback(() => {
+    const ops = [
+      ...tasks.map((t) => ({ type: 'delete', col: 'tasks', id: t.id })),
+      ...events.map((e) => ({ type: 'delete', col: 'events', id: e.id })),
+      ...habits.map((h) => ({ type: 'delete', col: 'habits', id: h.id })),
+      ...Object.keys(habitLogs).map((dk) => ({ type: 'delete', col: 'habitLogs', id: dk })),
+      ...Object.keys(dailyNotes).map((dk) => ({ type: 'delete', col: 'dailyNotes', id: dk })),
+    ];
+    setTasks([]);
+    setEvents([]);
+    setHabits([]);
+    setHabitLogs({});
+    setDailyNotes({});
+    handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
+    showToast('All planner data cleared');
+  }, [tasks, events, habits, habitLogs, dailyNotes, handleRemoteWrite, showToast]);
+
+  // JSON Export / Import
+  const exportData = useCallback(() => {
+    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, settings });
+    downloadJsonFile(payload, `q-planner-backup-${todayKey}.json`);
+    showToast('Backup exported as JSON', { tone: 'success' });
+  }, [tasks, events, habits, habitLogs, dailyNotes, settings, todayKey, showToast]);
+
+  const importData = useCallback(
+    async (jsonText) => {
+      const parsed = parseAndValidateImport(jsonText);
+      const nextSettings = parsed.settings ? { ...DEFAULT_SETTINGS, ...parsed.settings } : settings;
+      setTasks(parsed.tasks);
+      setEvents(parsed.events);
+      setHabits(parsed.habits);
+      setHabitLogs(parsed.habitLogs);
+      setDailyNotes(parsed.dailyNotes);
+      setSettings(nextSettings);
+
+      const ops = [
+        ...tasks.map((t) => ({ type: 'delete', col: 'tasks', id: t.id })),
+        ...events.map((e) => ({ type: 'delete', col: 'events', id: e.id })),
+        ...habits.map((h) => ({ type: 'delete', col: 'habits', id: h.id })),
+        ...Object.keys(habitLogs).map((dk) => ({ type: 'delete', col: 'habitLogs', id: dk })),
+        ...Object.keys(dailyNotes).map((dk) => ({ type: 'delete', col: 'dailyNotes', id: dk })),
+        ...parsed.tasks.map((t) => ({ type: 'set', col: 'tasks', id: t.id, data: t })),
+        ...parsed.events.map((e) => ({ type: 'set', col: 'events', id: e.id, data: e })),
+        ...parsed.habits.map((h) => ({ type: 'set', col: 'habits', id: h.id, data: h })),
+        ...Object.entries(parsed.habitLogs).map(([dk, data]) => ({
+          type: 'set',
+          col: 'habitLogs',
+          id: dk,
+          data,
+        })),
+        ...Object.entries(parsed.dailyNotes).map(([dk, data]) => ({
+          type: 'set',
+          col: 'dailyNotes',
+          id: dk,
+          data,
+        })),
+        { type: 'set', col: 'meta', id: 'settings', data: nextSettings },
+      ];
+      await handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
+      showToast(
+        `Imported ${parsed.tasks.length} tasks, ${parsed.events.length} events, ${parsed.habits.length} habits`,
+        { tone: 'success' }
+      );
+      return EMPTY_STATE;
+    },
+    [tasks, events, habits, habitLogs, dailyNotes, settings, handleRemoteWrite, showToast]
+  );
+
+  // Derived real stats (XP, level, streaks, daily completion)
+  const xp = useMemo(
+    () => calculateXP(tasks, habitLogs, todayKey),
+    [tasks, habitLogs, todayKey]
+  );
+
+  const streaks = useMemo(
+    () => calculateStreaks(tasks, habitLogs, todayKey),
+    [tasks, habitLogs, todayKey]
+  );
+
+  const hasAnyData = tasks.length > 0 || events.length > 0 || habits.length > 0;
+
+  const displayName = useMemo(() => {
+    if (settings.displayName?.trim()) return settings.displayName.trim();
+    if (user?.displayName) return user.displayName.split(' ')[0];
+    return '';
+  }, [settings.displayName, user]);
+
+  const value = useMemo(
+    () => ({
+      // Data
+      tasks,
+      events,
+      habits,
+      habitLogs,
+      dailyNotes,
+      settings,
+      todayKey,
+      hasAnyData,
+      hasDemoData,
+      displayName,
+      // Real metrics
+      xp,
+      streaks,
+      // Auth & sync
+      isFirebaseConfigured,
+      user,
+      authLoading,
+      dataLoading,
+      isOnline,
+      syncStatus,
+      signIn,
+      signOut,
+      // Mutations
+      updateSettings,
+      addTask,
+      updateTask,
+      toggleTaskComplete,
+      deleteTask,
+      addEvent,
+      updateEvent,
+      deleteEvent,
+      addHabit,
+      updateHabit,
+      deleteHabit,
+      toggleHabitCompletion,
+      setHabitProgress,
+      pourWater,
+      updateDailyNote,
+      loadDemoData,
+      resetDemoData,
+      clearAllData,
+      exportData,
+      importData,
+    }),
+    [
+      tasks, events, habits, habitLogs, dailyNotes, settings, todayKey,
+      hasAnyData, hasDemoData, displayName, xp, streaks,
+      user, authLoading, dataLoading, isOnline, syncStatus,
+      signIn, signOut, updateSettings, addTask, updateTask, toggleTaskComplete,
+      deleteTask, addEvent, updateEvent, deleteEvent, addHabit, updateHabit,
+      deleteHabit, toggleHabitCompletion, setHabitProgress, pourWater, updateDailyNote, loadDemoData,
+      resetDemoData, clearAllData, exportData, importData,
+    ]
+  );
+
+  return <PlannerContext.Provider value={value}>{children}</PlannerContext.Provider>;
+}
+
+export function usePlanner() {
+  const ctx = useContext(PlannerContext);
+  if (!ctx) throw new Error('usePlanner must be used within PlannerProvider');
+  return ctx;
+}

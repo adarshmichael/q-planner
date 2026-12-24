@@ -1,0 +1,139 @@
+import { normalizeDailyNote, normalizeEvent, normalizeHabit, normalizeTask } from '../utils/schemas.js';
+
+// Local storage persistence & validated JSON import/export
+const STORAGE_KEY = 'q_planner_state_v1';
+
+export const DEFAULT_SETTINGS = {
+  displayName: '',
+  bannerScene: 'auto', // auto (live sky) | morning | afternoon | night | lake | lavender
+  paperTheme: 'blossom', // blossom | ivory | mist
+  density: 'comfortable', // comfortable | compact
+  reducedMotion: false,
+  weekStartsOn: 1, // 1 = Monday, 0 = Sunday
+  timeFormat: '24h', // 24h | 12h
+  waterGoal: 8,
+  showPetals: true,
+};
+
+export const EMPTY_STATE = {
+  tasks: [],
+  events: [],
+  habits: [],
+  habitLogs: {},
+  dailyNotes: {},
+  settings: DEFAULT_SETTINGS,
+};
+
+export function loadLocalState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return EMPTY_STATE;
+    const parsed = JSON.parse(raw);
+    return {
+      tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+      events: Array.isArray(parsed.events) ? parsed.events : [],
+      habits: Array.isArray(parsed.habits) ? parsed.habits : [],
+      habitLogs: parsed.habitLogs && typeof parsed.habitLogs === 'object' ? parsed.habitLogs : {},
+      dailyNotes: parsed.dailyNotes && typeof parsed.dailyNotes === 'object' ? parsed.dailyNotes : {},
+      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+    };
+  } catch {
+    return EMPTY_STATE;
+  }
+}
+
+export function saveLocalState(state) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore quota errors gracefully
+  }
+}
+
+export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, settings }) {
+  return {
+    app: 'Q Planner',
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    data: {
+      tasks,
+      events,
+      habits,
+      habitLogs,
+      dailyNotes,
+      settings,
+    },
+  };
+}
+
+export function downloadJsonFile(payload, filename = 'q-planner-backup.json') {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Validates and sanitizes an imported Q Planner JSON backup.
+ * Throws a human-readable Error if invalid.
+ */
+export function parseAndValidateImport(jsonText) {
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error('This file is not valid JSON.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Invalid backup structure.');
+  }
+
+  const root = parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+  const tasks = Array.isArray(root.tasks) ? root.tasks : null;
+  const events = Array.isArray(root.events) ? root.events : null;
+  const habits = Array.isArray(root.habits) ? root.habits : null;
+
+  if (!tasks && !events && !habits) {
+    throw new Error('No Q Planner tasks, events, or habits were found in this file.');
+  }
+
+  const cleanTasks = (tasks || [])
+    .filter((t) => t && typeof t.title === 'string' && t.title.trim())
+    .map((t) => normalizeTask({ ...t, updatedAt: new Date().toISOString() }, `task_${crypto.randomUUID()}`));
+
+  const cleanEvents = (events || [])
+    .filter((e) => e && typeof e.title === 'string' && e.title.trim())
+    .map((e) => normalizeEvent({ ...e, updatedAt: new Date().toISOString() }, `event_${crypto.randomUUID()}`));
+
+  const cleanHabits = (habits || [])
+    .filter((h) => h && typeof h.title === 'string' && h.title.trim())
+    .map((h) => normalizeHabit({ ...h, updatedAt: new Date().toISOString() }, `habit_${crypto.randomUUID()}`));
+
+  const cleanHabitLogs = root.habitLogs && typeof root.habitLogs === 'object' ? root.habitLogs : {};
+  const rawDailyNotes = root.dailyNotes && typeof root.dailyNotes === 'object' ? root.dailyNotes : {};
+  const cleanDailyNotes = {};
+  for (const [dk, note] of Object.entries(rawDailyNotes)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dk) && note && typeof note === 'object') {
+      cleanDailyNotes[dk] = normalizeDailyNote(dk, note);
+    }
+  }
+  const cleanSettings =
+    root.settings && typeof root.settings === 'object'
+      ? { ...DEFAULT_SETTINGS, ...root.settings }
+      : null;
+
+  return {
+    tasks: cleanTasks,
+    events: cleanEvents,
+    habits: cleanHabits,
+    habitLogs: cleanHabitLogs,
+    dailyNotes: cleanDailyNotes,
+    settings: cleanSettings,
+  };
+}

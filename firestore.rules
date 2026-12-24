@@ -1,0 +1,67 @@
+rules_version = '2';
+
+// Q Planner — Firestore Security Rules (Spark Plan)
+// Each signed-in user can read and write ONLY their own subtree under /users/{uid}.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      match /meta/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /tasks/{taskId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 200;
+      }
+
+      match /events/{eventId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 200;
+      }
+
+      match /habits/{habitId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 120;
+      }
+
+      match /habitLogs/{dateKey} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /dailyNotes/{dateKey} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && (!('sleepHours' in request.resource.data)
+            || request.resource.data.sleepHours == null
+            || (request.resource.data.sleepHours is number
+              && request.resource.data.sleepHours >= 0
+              && request.resource.data.sleepHours <= 24))
+          && (!('steps' in request.resource.data)
+            || request.resource.data.steps == null
+            || (request.resource.data.steps is number
+              && request.resource.data.steps >= 0
+              && request.resource.data.steps <= 150000));
+      }
+    }
+
+    // Deny everything else explicitly
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
