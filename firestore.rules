@@ -89,6 +89,14 @@ service cloud.firestore {
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 200;
       }
+
+      match /goals/{goalId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 180;
+      }
     }
 
     // Deny everything else explicitly

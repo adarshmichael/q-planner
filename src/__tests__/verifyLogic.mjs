@@ -55,6 +55,13 @@ import {
   sanitizeSafeUrl,
   stripHtmlToText,
 } from '../utils/notesUtils.js';
+import {
+  computeGoalProgress,
+  computeGoalsSummary,
+  filterGoals,
+  getGoalDateMeta,
+  normalizeGoal,
+} from '../utils/goalsUtils.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -270,6 +277,7 @@ assert.deepEqual(legacy.plannerPages, {});
 assert.deepEqual(legacy.libraryItems, []);
 assert.deepEqual(legacy.quitHabits, []);
 assert.deepEqual(legacy.notes, []);
+assert.deepEqual(legacy.goals, []);
 
 // 13. Phase 7 Library catalog, YouTube validation & weekly page math
 const bk1 = normalizeLibraryItem({ title: 'Atomic Habits', kind: 'book', status: 'reading', currentCount: 96, totalCount: 320, pageLogs: { [today]: 24 } }, 'lib_1');
@@ -418,9 +426,9 @@ assert.equal(filterNotes([n1, n2], { scope: 'pinned' }).length, 1);
 assert.equal(filterNotes([n1, n2], { scope: 'folder', folder: 'Journal' })[0].id, 'note_1');
 assert.equal(filterNotes([n1, n2], { scope: 'all', query: 'calm' })[0].id, 'note_2');
 
-// Export v5 includes sanitized notes and preserves backup round-trip
+// Export v6 includes sanitized notes and preserves backup round-trip
 const nExport = buildExportPayload({ ...demo, notes: [n1, n2], settings: {} });
-assert.equal(nExport.schemaVersion, 5);
+assert.equal(nExport.schemaVersion, 6);
 const nImported = parseAndValidateImport(JSON.stringify(nExport));
 assert.equal(nImported.notes.length, 2);
 assert.ok(nImported.notes.some((x) => x.title === 'Pinned idea' && x.pinned === true));
@@ -428,5 +436,69 @@ assert.ok(nImported.notes.some((x) => x.title === 'Pinned idea' && x.pinned === 
 const nOnly = parseAndValidateImport(JSON.stringify({ notes: [{ title: 'Solo', contentHtml: '<p>Hi</p><script>bad()</script>' }] }));
 assert.equal(nOnly.notes.length, 1);
 assert.equal(nOnly.notes[0].contentHtml, '<p>Hi</p>');
+
+// 18. Phase 8 (Module 2): Goals scopes, milestones, progress, target dates & backup v6
+const gYearly = normalizeGoal({
+  title: 'Run half marathon',
+  scope: 'yearly',
+  category: 'sky',
+  targetDate: '2026-12-30',
+  milestones: [
+    { id: 'm1', title: 'Run 5k', done: true },
+    { id: 'm2', title: 'Run 10k', done: true },
+    { id: 'm3', title: 'Run 15k', done: false },
+    { id: 'm4', title: 'Race day', done: false },
+  ],
+}, 'goal_1');
+assert.equal(computeGoalProgress(gYearly), 50);
+assert.equal(getGoalDateMeta(gYearly, '2026-12-25').label, '5d left');
+assert.equal(getGoalDateMeta(gYearly, '2026-12-25').tone, 'soon');
+assert.equal(getGoalDateMeta(gYearly, '2026-12-30').tone, 'today');
+assert.equal(getGoalDateMeta(gYearly, '2027-01-02').tone, 'overdue');
+
+const gManual = normalizeGoal({
+  title: 'Read 12 books',
+  scope: 'monthly',
+  progressMode: 'manual',
+  manualProgress: 140, // clamped to 100
+}, 'goal_2');
+assert.equal(computeGoalProgress(gManual), 100);
+
+const gWeekly = normalizeGoal({
+  title: 'Clear inbox',
+  scope: 'weekly',
+  completed: true,
+  completedDate: '2026-12-25',
+  targetDate: '2026-12-27',
+}, 'goal_3');
+assert.equal(computeGoalProgress(gWeekly), 100);
+assert.equal(getGoalDateMeta(gWeekly, '2026-12-25').tone, 'done');
+
+const gSummary = computeGoalsSummary([gYearly, gManual, gWeekly], '2026-12-25');
+assert.equal(gSummary.total, 3);
+assert.equal(gSummary.completedCount, 1);
+assert.equal(gSummary.activeCount, 2);
+assert.equal(gSummary.dueSoonCount, 1);
+assert.equal(gSummary.byScope.yearly.total, 1);
+assert.equal(gSummary.byScope.monthly.total, 1);
+assert.equal(gSummary.byScope.weekly.completed, 1);
+
+assert.equal(filterGoals([gYearly, gManual, gWeekly], { scope: 'monthly' })[0].id, 'goal_2');
+assert.equal(filterGoals([gYearly, gManual, gWeekly], { status: 'completed' })[0].id, 'goal_3');
+assert.equal(filterGoals([gYearly, gManual, gWeekly], { status: 'active' }).length, 2);
+
+// Goals never change task/habit XP
+assert.equal(calculateXP([], {}, '2026-12-25').totalXP, 0);
+
+// Export v6 round-trips goals cleanly and stays backward-compatible
+const gExport = buildExportPayload({ ...demo, notes: [n1], goals: [gYearly, gWeekly], settings: {} });
+assert.equal(gExport.schemaVersion, 6);
+const gImported = parseAndValidateImport(JSON.stringify(gExport));
+assert.equal(gImported.goals.length, 2);
+assert.equal(gImported.notes.length, 1);
+
+const gOnly = parseAndValidateImport(JSON.stringify({ goals: [{ title: 'Solo goal', scope: 'weekly', manualProgress: 40, progressMode: 'manual' }] }));
+assert.equal(gOnly.goals.length, 1);
+assert.equal(computeGoalProgress(gOnly.goals[0]), 40);
 
 console.log('ALL_CHECKS_PASSED');

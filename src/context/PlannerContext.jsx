@@ -35,6 +35,7 @@ import { normalizeHabit, normalizeTask } from '../utils/schemas';
 import { normalizeLibraryItem } from '../utils/libraryCatalog';
 import { normalizeQuitHabit } from '../utils/quitHabits';
 import { normalizeNote } from '../utils/notesUtils';
+import { normalizeGoal } from '../utils/goalsUtils';
 import { useToast } from './ToastContext';
 
 const PlannerContext = createContext(null);
@@ -59,6 +60,7 @@ export function PlannerProvider({ children }) {
   const [libraryItems, setLibraryItems] = useState(initialLocal.libraryItems || []);
   const [quitHabits, setQuitHabits] = useState(initialLocal.quitHabits || []);
   const [notes, setNotes] = useState(initialLocal.notes || []);
+  const [goals, setGoals] = useState(initialLocal.goals || []);
   const [settings, setSettings] = useState(initialLocal.settings);
 
   const [user, setUser] = useState(null);
@@ -73,8 +75,8 @@ export function PlannerProvider({ children }) {
   const todayKey = getTodayKey();
   const userRef = useRef(null);
   userRef.current = user;
-  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings });
-  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings };
+  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings });
+  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings };
 
   // Apply appearance tokens to <html>
   useEffect(() => {
@@ -107,9 +109,9 @@ export function PlannerProvider({ children }) {
   // Mirror state to localStorage when in local mode (not signed into cloud)
   useEffect(() => {
     if (!user) {
-      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings });
+      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings });
     }
-  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings]);
+  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -133,6 +135,7 @@ export function PlannerProvider({ children }) {
           setLibraryItems(local.libraryItems || []);
           setQuitHabits(local.quitHabits || []);
           setNotes(local.notes || []);
+          setGoals(local.goals || []);
           setSettings(local.settings);
           setSyncError(null);
         }
@@ -196,6 +199,10 @@ export function PlannerProvider({ children }) {
       },
       onNotes: (list) => {
         setNotes(list.map((n) => normalizeNote(n, n.id)));
+        markSettled();
+      },
+      onGoals: (list) => {
+        setGoals(list.map((g) => normalizeGoal(g, g.id)));
         markSettled();
       },
       onSettings: (remote) => {
@@ -1054,12 +1061,148 @@ export function PlannerProvider({ children }) {
     [handleRemoteWrite, showToast]
   );
 
+  // Goals CRUD (users/{uid}/goals/{goalId}) — separate from task/habit XP
+  const addGoal = useCallback(
+    (input = {}) => {
+      const nowIso = new Date().toISOString();
+      const id = makeId('goal');
+      const goal = normalizeGoal(
+        { ...input, id, createdAt: nowIso, updatedAt: nowIso },
+        id
+      );
+      stateRef.current.goals = [goal, ...stateRef.current.goals];
+      setGoals((prev) => [goal, ...prev]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'goals', goal.id, goal));
+      return goal;
+    },
+    [handleRemoteWrite]
+  );
+
+  const updateGoal = useCallback(
+    (id, patch) => {
+      const target = stateRef.current.goals.find((g) => g.id === id);
+      if (!target) return null;
+      const updated = normalizeGoal(
+        { ...target, ...patch, id, updatedAt: new Date().toISOString() },
+        id
+      );
+      stateRef.current.goals = stateRef.current.goals.map((g) => (g.id === id ? updated : g));
+      setGoals((prev) => prev.map((g) => (g.id === id ? updated : g)));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'goals', id, updated));
+      return updated;
+    },
+    [handleRemoteWrite]
+  );
+
+  const toggleGoalMilestone = useCallback(
+    (goalId, milestoneId) => {
+      const target = stateRef.current.goals.find((g) => g.id === goalId);
+      if (!target) return;
+      const nextMilestones = (target.milestones || []).map((m) =>
+        m.id === milestoneId ? { ...m, done: !m.done } : m
+      );
+      const allDone = nextMilestones.length > 0 && nextMilestones.every((m) => m.done);
+      const patch = {
+        milestones: nextMilestones,
+        ...(target.progressMode === 'milestones' && nextMilestones.length > 0
+          ? {
+              completed: allDone,
+              completedDate: allDone ? todayKey : null,
+            }
+          : {}),
+      };
+      updateGoal(goalId, patch);
+      if (target.progressMode === 'milestones' && allDone && !target.completed) {
+        showToast('Goal reached — every milestone complete!', { tone: 'success' });
+      }
+    },
+    [todayKey, updateGoal, showToast]
+  );
+
+  const addGoalMilestone = useCallback(
+    (goalId, title, targetDate = '') => {
+      const target = stateRef.current.goals.find((g) => g.id === goalId);
+      const clean = String(title || '').trim().slice(0, 140);
+      if (!target || !clean) return;
+      const ms = { id: makeId('ms'), title: clean, done: false, targetDate: targetDate || '' };
+      const nextMilestones = [...(target.milestones || []), ms];
+      updateGoal(goalId, {
+        milestones: nextMilestones,
+        completed: target.progressMode === 'milestones' ? false : target.completed,
+        completedDate: target.progressMode === 'milestones' ? null : target.completedDate,
+      });
+    },
+    [updateGoal]
+  );
+
+  const deleteGoalMilestone = useCallback(
+    (goalId, milestoneId) => {
+      const target = stateRef.current.goals.find((g) => g.id === goalId);
+      if (!target) return;
+      const nextMilestones = (target.milestones || []).filter((m) => m.id !== milestoneId);
+      updateGoal(goalId, { milestones: nextMilestones });
+    },
+    [updateGoal]
+  );
+
+  const setGoalProgress = useCallback(
+    (goalId, progressValue) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(Number(progressValue) || 0)));
+      const isDone = clamped >= 100;
+      updateGoal(goalId, {
+        progressMode: 'manual',
+        manualProgress: clamped,
+        completed: isDone,
+        completedDate: isDone ? todayKey : null,
+      });
+    },
+    [todayKey, updateGoal]
+  );
+
+  const toggleGoalComplete = useCallback(
+    (goalId) => {
+      const target = stateRef.current.goals.find((g) => g.id === goalId);
+      if (!target) return;
+      const nextDone = !target.completed;
+      const patch = {
+        completed: nextDone,
+        completedDate: nextDone ? todayKey : null,
+        ...(nextDone && target.progressMode === 'manual' ? { manualProgress: 100 } : {}),
+        ...(!nextDone && target.progressMode === 'manual' && target.manualProgress >= 100 ? { manualProgress: 80 } : {}),
+      };
+      updateGoal(goalId, patch);
+      showToast(nextDone ? 'Goal marked complete' : 'Goal reopened', {
+        tone: nextDone ? 'success' : 'default',
+      });
+    },
+    [todayKey, updateGoal, showToast]
+  );
+
+  const deleteGoal = useCallback(
+    (id) => {
+      const removed = stateRef.current.goals.find((g) => g.id === id);
+      if (!removed) return;
+      stateRef.current.goals = stateRef.current.goals.filter((g) => g.id !== id);
+      setGoals((prev) => prev.filter((g) => g.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'goals', id));
+      showToast('Goal deleted', {
+        actionLabel: 'Undo',
+        onAction: () => {
+          stateRef.current.goals = [removed, ...stateRef.current.goals];
+          setGoals((prev) => [removed, ...prev]);
+          handleRemoteWrite((uid) => remotePutDoc(uid, 'goals', removed.id, removed));
+        },
+      });
+    },
+    [handleRemoteWrite, showToast]
+  );
+
   // JSON Export / Import
   const exportData = useCallback(() => {
-    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings });
+    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings });
     downloadJsonFile(payload, `q-planner-backup-${todayKey}.json`);
     showToast('Backup exported as JSON', { tone: 'success' });
-  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings, todayKey, showToast]);
+  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings, todayKey, showToast]);
 
   const importData = useCallback(
     async (jsonText) => {
@@ -1069,6 +1212,7 @@ export function PlannerProvider({ children }) {
       const nextLibrary = parsed.libraryItems || [];
       const nextQuit = parsed.quitHabits || [];
       const nextNotes = parsed.notes || [];
+      const nextGoals = parsed.goals || [];
       setTasks(parsed.tasks);
       setEvents(parsed.events);
       setHabits(parsed.habits);
@@ -1078,6 +1222,7 @@ export function PlannerProvider({ children }) {
       setLibraryItems(nextLibrary);
       setQuitHabits(nextQuit);
       setNotes(nextNotes);
+      setGoals(nextGoals);
       setSettings(nextSettings);
 
       const ops = [
@@ -1090,6 +1235,7 @@ export function PlannerProvider({ children }) {
         ...libraryItems.map((l) => ({ type: 'delete', col: 'libraryItems', id: l.id })),
         ...quitHabits.map((q) => ({ type: 'delete', col: 'quitHabits', id: q.id })),
         ...notes.map((n) => ({ type: 'delete', col: 'notes', id: n.id })),
+        ...goals.map((g) => ({ type: 'delete', col: 'goals', id: g.id })),
         ...parsed.tasks.map((t) => ({ type: 'set', col: 'tasks', id: t.id, data: t })),
         ...parsed.events.map((e) => ({ type: 'set', col: 'events', id: e.id, data: e })),
         ...parsed.habits.map((h) => ({ type: 'set', col: 'habits', id: h.id, data: h })),
@@ -1114,16 +1260,17 @@ export function PlannerProvider({ children }) {
         ...nextLibrary.map((l) => ({ type: 'set', col: 'libraryItems', id: l.id, data: l })),
         ...nextQuit.map((q) => ({ type: 'set', col: 'quitHabits', id: q.id, data: q })),
         ...nextNotes.map((n) => ({ type: 'set', col: 'notes', id: n.id, data: n })),
+        ...nextGoals.map((g) => ({ type: 'set', col: 'goals', id: g.id, data: g })),
         { type: 'set', col: 'meta', id: 'settings', data: nextSettings },
       ];
       await handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
       showToast(
-        `Imported ${parsed.tasks.length} tasks, ${parsed.events.length} events, ${parsed.habits.length} habits, ${nextNotes.length} notes`,
+        `Imported ${parsed.tasks.length} tasks, ${parsed.events.length} events, ${parsed.habits.length} habits, ${nextNotes.length} notes, ${nextGoals.length} goals`,
         { tone: 'success' }
       );
       return EMPTY_STATE;
     },
-    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings, handleRemoteWrite, showToast]
+    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings, handleRemoteWrite, showToast]
   );
 
   // Derived real stats (XP, level, streaks, daily completion)
@@ -1157,6 +1304,7 @@ export function PlannerProvider({ children }) {
       libraryItems,
       quitHabits,
       notes,
+      goals,
       settings,
       todayKey,
       hasAnyData,
@@ -1204,6 +1352,14 @@ export function PlannerProvider({ children }) {
       updateNote,
       toggleNotePin,
       deleteNote,
+      addGoal,
+      updateGoal,
+      toggleGoalMilestone,
+      addGoalMilestone,
+      deleteGoalMilestone,
+      setGoalProgress,
+      toggleGoalComplete,
+      deleteGoal,
       loadDemoData,
       resetDemoData,
       clearAllData,
@@ -1211,14 +1367,15 @@ export function PlannerProvider({ children }) {
       importData,
     }),
     [
-      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings, todayKey,
+      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings, todayKey,
       hasAnyData, hasDemoData, displayName, xp, streaks,
       user, authLoading, dataLoading, isOnline, syncStatus,
       signIn, signOut, updateSettings, addTask, updateTask, toggleTaskComplete,
       deleteTask, addEvent, updateEvent, deleteEvent, addHabit, updateHabit,
       deleteHabit, toggleHabitCompletion, setHabitProgress, pourWater, updateDailyNote,
       savePlannerPage, deletePlannerPage, addLibraryItem, updateLibraryItem, logLibraryProgress, deleteLibraryItem,
-      addQuitHabit, updateQuitHabit, deleteQuitHabit, logQuitSlip, addNote, updateNote, toggleNotePin, deleteNote, loadDemoData,
+      addQuitHabit, updateQuitHabit, deleteQuitHabit, logQuitSlip, addNote, updateNote, toggleNotePin, deleteNote,
+      addGoal, updateGoal, toggleGoalMilestone, addGoalMilestone, deleteGoalMilestone, setGoalProgress, toggleGoalComplete, deleteGoal, loadDemoData,
       resetDemoData, clearAllData, exportData, importData,
     ]
   );
