@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Heart,
   ListChecks,
   Pencil,
   Plus,
@@ -581,6 +582,16 @@ export function DailyPlannerPage({ initialDate, onOpenQuickAdd, onEditItem }) {
                             aria-label="Toggle subtasks"
                           >
                             <ChevronDown size={14} style={{ transform: isExpanded ? 'rotate(180deg)' : 'none', transition: 'transform 180ms' }} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-icon"
+                            style={{ width: 28, height: 28 }}
+                            onClick={() => updateTask(t.id, { favorite: !t.favorite })}
+                            title={t.favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                            aria-label={t.favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                          >
+                            <Heart size={14} fill={t.favorite ? '#B52C69' : 'none'} color={t.favorite ? '#B52C69' : 'var(--text-muted)'} />
                           </button>
                           <button
                             type="button"

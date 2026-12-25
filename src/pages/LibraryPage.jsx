@@ -4,6 +4,7 @@ import {
   Check,
   Film,
   Headphones,
+  Heart,
   Minus,
   Pencil,
   PlaySquare,
@@ -361,6 +362,19 @@ export function LibraryPage() {
                             +20p
                           </button>
                         )}
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          style={{ width: 28, height: 28, marginLeft: 'auto' }}
+                          onClick={() => {
+                            updateLibraryItem(book.id, { favorite: !book.favorite });
+                            showToast(book.favorite ? 'Removed from Favorites' : 'Added to Favorites');
+                          }}
+                          title={book.favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                          aria-label={book.favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                        >
+                          <Heart size={14} fill={book.favorite ? '#B52C69' : 'none'} color={book.favorite ? '#B52C69' : 'var(--text-muted)'} />
+                        </button>
                       </div>
                     </div>
                   </article>

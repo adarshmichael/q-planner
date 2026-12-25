@@ -41,6 +41,7 @@ export function normalizeLibraryItem(raw = {}, fallbackId = '') {
     fetchedTitle: typeof raw.fetchedTitle === 'string' ? raw.fetchedTitle.trim().slice(0, 180) : '',
     rating,
     notes: typeof raw.notes === 'string' ? raw.notes : '',
+    favorite: Boolean(raw.favorite),
     finishedDate: typeof raw.finishedDate === 'string' ? raw.finishedDate : null,
     // Daily pages delta map: { 'YYYY-MM-DD': number } so "pages read this week" is 100% real!
     pageLogs: raw.pageLogs && typeof raw.pageLogs === 'object' ? raw.pageLogs : {},

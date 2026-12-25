@@ -56,6 +56,7 @@ export function normalizeTask(raw = {}, fallbackId = '') {
     completed: Boolean(raw.completed),
     completedDate: typeof raw.completedDate === 'string' ? raw.completedDate : null,
     notes: typeof raw.notes === 'string' ? raw.notes : '',
+    favorite: Boolean(raw.favorite),
     spawnedNext: Boolean(raw.spawnedNext),
     isDemo: Boolean(raw.isDemo),
     createdAt: raw.createdAt || new Date().toISOString(),

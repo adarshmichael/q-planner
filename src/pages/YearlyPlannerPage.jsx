@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileText,
   HardDrive,
+  Heart,
   Plus,
   Search,
   Star,
@@ -138,6 +139,7 @@ export function YearlyPlannerPage({ onNavigate }) {
         year,
         actionRoute: tpl.actionRoute || null,
         pinned: Boolean(saved?.pinned),
+        favorite: Boolean(saved?.favorite),
         hasContent: Boolean(saved?.body || saved?.secondaryBody || saved?.checklist?.length || saved?.ledger?.length),
         saved,
       });
@@ -167,6 +169,7 @@ export function YearlyPlannerPage({ onNavigate }) {
         monthIndex: cp.monthIndex ?? null,
         year,
         pinned: Boolean(cp.pinned),
+        favorite: Boolean(cp.favorite),
         hasContent: Boolean(cp.body || cp.secondaryBody || cp.checklist?.length || cp.ledger?.length),
         saved: cp,
       });
@@ -558,6 +561,7 @@ export function YearlyPlannerPage({ onNavigate }) {
                       >
                         <span className="yearly-page-row-left">
                           {item.pinned && <Star size={12} fill="var(--gold)" color="var(--gold)" style={{ flexShrink: 0 }} />}
+                          {item.favorite && <Heart size={12} fill="#B52C69" color="#B52C69" style={{ flexShrink: 0 }} />}
                           <span className="yearly-page-row-title">{item.title}</span>
                           {item.hasContent && <span className="yearly-content-dot" title="Has saved content" />}
                         </span>

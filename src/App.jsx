@@ -13,6 +13,7 @@ import { ToastProvider, useToast } from './context/ToastContext';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { CalendarPage } from './pages/CalendarPage';
 import { DailyPlannerPage } from './pages/DailyPlannerPage';
+import { FavoritesPage } from './pages/FavoritesPage';
 import { FinancePage } from './pages/FinancePage';
 import { FocusPage } from './pages/FocusPage';
 import { GoalsPage } from './pages/GoalsPage';
@@ -32,7 +33,7 @@ function PlannerShell() {
   const [activePage, setActivePage] = useState(() => {
     try {
       const hash = window.location.hash.replace('#', '');
-      if (['home', 'daily', 'calendar', 'habits', 'notes', 'goals', 'focus', 'finance', 'yearly', 'library', 'settings'].includes(hash)) return hash;
+      if (['home', 'daily', 'calendar', 'habits', 'notes', 'goals', 'focus', 'finance', 'favorites', 'yearly', 'library', 'settings'].includes(hash)) return hash;
     } catch {
       // ignore
     }
@@ -255,6 +256,13 @@ function PlannerShell() {
               )}
               {activePage === 'finance' && (
                 <FinancePage key="finance" />
+              )}
+              {activePage === 'favorites' && (
+                <FavoritesPage
+                  key="favorites"
+                  onNavigate={navigate}
+                  onEditItem={openEditItem}
+                />
               )}
               {activePage === 'yearly' && (
                 <YearlyPlannerPage

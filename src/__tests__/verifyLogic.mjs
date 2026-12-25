@@ -79,6 +79,7 @@ import {
   normalizeSavingsGoal,
   shiftMonthKey,
 } from '../utils/financeUtils.js';
+import { collectFavorites, filterFavorites } from '../utils/favoritesUtils.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -609,5 +610,50 @@ assert.equal(finExport.schemaVersion, 8);
 const finImported = parseAndValidateImport(JSON.stringify(finExport));
 assert.equal(finImported.financeEntries.length, 2);
 assert.equal(finImported.savingsGoals.length, 1);
+
+// 21. Phase 8 (Module 5): Favorites aggregation across tasks, notes, planner pages & books
+const favTask = normalizeTask({ title: 'Call mom', favorite: true }, 'ft_1');
+const nonFavTask = normalizeTask({ title: 'Buy milk', favorite: false }, 'ft_2');
+const favNote = normalizeNote({ title: 'Poem draft', contentHtml: '<p>Blossoms fall</p>', folder: 'Ideas', favorite: true }, 'fn_1');
+const favBook = normalizeLibraryItem({ title: 'Clean Code', kind: 'book', creator: 'Robert', favorite: true }, 'fb_1');
+const favFilm = normalizeLibraryItem({ title: 'Past Lives', kind: 'film', favorite: true }, 'ff_1'); // films excluded from Books
+const favPages = {
+  yearly_goals__2027: { title: 'Yearly goals', category: 'yearly', year: 2027, favorite: true },
+  fin_monthly__2027__m0: { title: 'Monthly money', category: 'finance', year: 2027, favorite: false },
+};
+const collected = collectFavorites({
+  tasks: [favTask, nonFavTask],
+  notes: [favNote],
+  plannerPages: favPages,
+  libraryItems: [favBook, favFilm],
+});
+assert.equal(collected.tasks.length, 1);
+assert.equal(collected.notes.length, 1);
+assert.equal(collected.plannerPages.length, 1);
+assert.equal(collected.books.length, 1);
+assert.equal(collected.totalCount, 4);
+
+const favSearch = filterFavorites(collected, { tab: 'all', query: 'blossoms' });
+assert.equal(favSearch.notes.length, 1);
+assert.equal(favSearch.visibleCount, 1);
+assert.equal(filterFavorites(collected, { tab: 'books' }).visibleCount, 1);
+
+// Favorites survive JSON export/import round-trip inside existing collections
+const favExport = buildExportPayload({
+  tasks: [favTask, nonFavTask],
+  events: [],
+  habits: [],
+  habitLogs: {},
+  dailyNotes: {},
+  plannerPages: favPages,
+  libraryItems: [favBook],
+  notes: [favNote],
+  settings: {},
+});
+const favImported = parseAndValidateImport(JSON.stringify(favExport));
+assert.equal(favImported.tasks.filter((t) => t.favorite).length, 1);
+assert.equal(favImported.notes.filter((n) => n.favorite).length, 1);
+assert.equal(favImported.plannerPages.yearly_goals__2027.favorite, true);
+assert.equal(favImported.libraryItems.filter((b) => b.favorite).length, 1);
 
 console.log('ALL_CHECKS_PASSED');

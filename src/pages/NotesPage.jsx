@@ -7,6 +7,7 @@ import {
   Code2,
   FolderPlus,
   Heading2,
+  Heart,
   Italic,
   Link2,
   List,
@@ -638,6 +639,21 @@ export function NotesPage() {
                     )}
                     {saveState === 'idle' && formatNoteTimestamp(activeNote.updatedAt)}
                   </span>
+
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 32, height: 32 }}
+                    onClick={() => {
+                      flushSave();
+                      updateNote(activeNote.id, { favorite: !activeNote.favorite });
+                      showToast(activeNote.favorite ? 'Removed from Favorites' : 'Added to Favorites');
+                    }}
+                    title={activeNote.favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                    aria-label={activeNote.favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                  >
+                    <Heart size={15} fill={activeNote.favorite ? '#B52C69' : 'none'} color={activeNote.favorite ? '#B52C69' : 'var(--text-secondary)'} />
+                  </button>
 
                   <button
                     type="button"

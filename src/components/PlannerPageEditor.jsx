@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plus, Star, Trash2, X } from 'lucide-react';
+import { Heart, Plus, Star, Trash2, X } from 'lucide-react';
 import { EASE_EDITORIAL } from '../utils/motion';
 import {
   PAPER_STYLES,
@@ -21,6 +21,7 @@ export function PlannerPageEditor({
   const [paperStyle, setPaperStyle] = useState('lined');
   const [monthIndex, setMonthIndex] = useState(null);
   const [pinned, setPinned] = useState(false);
+  const [favorite, setFavorite] = useState(false);
   const [body, setBody] = useState('');
   const [secondaryBody, setSecondaryBody] = useState(''); // Cornell cue / Two-column left
   const [checklist, setChecklist] = useState([]);
@@ -45,6 +46,7 @@ export function PlannerPageEditor({
           : null
     );
     setPinned(Boolean(savedData?.pinned));
+    setFavorite(Boolean(savedData?.favorite));
     setBody(savedData?.body || '');
     setSecondaryBody(savedData?.secondaryBody || '');
     setChecklist(Array.isArray(savedData?.checklist) ? savedData.checklist : []);
@@ -80,6 +82,7 @@ export function PlannerPageEditor({
       year: pageDef.year,
       isCustom: Boolean(pageDef.isCustom),
       pinned: overrides.pinned !== undefined ? overrides.pinned : pinned,
+      favorite: overrides.favorite !== undefined ? overrides.favorite : favorite,
       body: overrides.body !== undefined ? overrides.body : body,
       secondaryBody: overrides.secondaryBody !== undefined ? overrides.secondaryBody : secondaryBody,
       checklist: overrides.checklist !== undefined ? overrides.checklist : checklist,
@@ -180,6 +183,19 @@ export function PlannerPageEditor({
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => {
+                    const next = !favorite;
+                    setFavorite(next);
+                    persist({ favorite: next }, true);
+                  }}
+                  title={favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                  aria-label={favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                >
+                  <Heart size={16} fill={favorite ? '#B52C69' : 'none'} color={favorite ? '#B52C69' : 'var(--text-secondary)'} />
+                </button>
                 <button
                   type="button"
                   className="btn-icon"
