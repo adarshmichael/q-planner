@@ -33,6 +33,7 @@ import {
 } from '../utils/gamification';
 import { normalizeHabit, normalizeTask } from '../utils/schemas';
 import { normalizeLibraryItem } from '../utils/libraryCatalog';
+import { normalizeQuitHabit } from '../utils/quitHabits';
 import { useToast } from './ToastContext';
 
 const PlannerContext = createContext(null);
@@ -55,6 +56,7 @@ export function PlannerProvider({ children }) {
   const [dailyNotes, setDailyNotes] = useState(initialLocal.dailyNotes);
   const [plannerPages, setPlannerPages] = useState(initialLocal.plannerPages || {});
   const [libraryItems, setLibraryItems] = useState(initialLocal.libraryItems || []);
+  const [quitHabits, setQuitHabits] = useState(initialLocal.quitHabits || []);
   const [settings, setSettings] = useState(initialLocal.settings);
 
   const [user, setUser] = useState(null);
@@ -69,8 +71,8 @@ export function PlannerProvider({ children }) {
   const todayKey = getTodayKey();
   const userRef = useRef(null);
   userRef.current = user;
-  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings });
-  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings };
+  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings });
+  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings };
 
   // Apply appearance tokens to <html>
   useEffect(() => {
@@ -103,9 +105,9 @@ export function PlannerProvider({ children }) {
   // Mirror state to localStorage when in local mode (not signed into cloud)
   useEffect(() => {
     if (!user) {
-      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings });
+      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings });
     }
-  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings]);
+  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -127,6 +129,7 @@ export function PlannerProvider({ children }) {
           setDailyNotes(local.dailyNotes);
           setPlannerPages(local.plannerPages || {});
           setLibraryItems(local.libraryItems || []);
+          setQuitHabits(local.quitHabits || []);
           setSettings(local.settings);
           setSyncError(null);
         }
@@ -182,6 +185,10 @@ export function PlannerProvider({ children }) {
       },
       onLibraryItems: (list) => {
         setLibraryItems(list);
+        markSettled();
+      },
+      onQuitHabits: (list) => {
+        setQuitHabits(list);
         markSettled();
       },
       onSettings: (remote) => {
@@ -908,12 +915,78 @@ export function PlannerProvider({ children }) {
     [handleRemoteWrite, showToast]
   );
 
+  // Quit Habits CRUD (users/{uid}/quitHabits/{quitId}) — strictly separate from XP, normal habits & 365 tree
+  const addQuitHabit = useCallback(
+    (input) => {
+      const nowIso = new Date().toISOString();
+      const id = makeId('quit');
+      const item = normalizeQuitHabit(
+        { ...input, id, slipDates: [], createdAt: nowIso, updatedAt: nowIso },
+        id
+      );
+      stateRef.current.quitHabits = [item, ...stateRef.current.quitHabits];
+      setQuitHabits((prev) => [item, ...prev]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'quitHabits', item.id, item));
+      return item;
+    },
+    [handleRemoteWrite]
+  );
+
+  const updateQuitHabit = useCallback(
+    (id, patch) => {
+      const target = stateRef.current.quitHabits.find((q) => q.id === id);
+      if (!target) return;
+      const updated = normalizeQuitHabit({ ...target, ...patch, updatedAt: new Date().toISOString() }, id);
+      stateRef.current.quitHabits = stateRef.current.quitHabits.map((q) => (q.id === id ? updated : q));
+      setQuitHabits((prev) => prev.map((q) => (q.id === id ? updated : q)));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'quitHabits', id, updated));
+    },
+    [handleRemoteWrite]
+  );
+
+  const deleteQuitHabit = useCallback(
+    (id) => {
+      const removed = stateRef.current.quitHabits.find((q) => q.id === id);
+      if (!removed) return;
+      stateRef.current.quitHabits = stateRef.current.quitHabits.filter((q) => q.id !== id);
+      setQuitHabits((prev) => prev.filter((q) => q.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'quitHabits', id));
+      showToast('Quit habit removed', {
+        actionLabel: 'Undo',
+        onAction: () => {
+          stateRef.current.quitHabits = [removed, ...stateRef.current.quitHabits];
+          setQuitHabits((prev) => [removed, ...prev]);
+          handleRemoteWrite((uid) => remotePutDoc(uid, 'quitHabits', removed.id, removed));
+        },
+      });
+    },
+    [handleRemoteWrite, showToast]
+  );
+
+  const logQuitSlip = useCallback(
+    (id, dateKey = todayKey) => {
+      const target = stateRef.current.quitHabits.find((q) => q.id === id);
+      if (!target) return;
+      const prevSlips = Array.isArray(target.slipDates) ? [...target.slipDates] : [];
+      if (prevSlips.includes(dateKey)) return;
+      const nextSlips = [...prevSlips, dateKey].sort();
+      updateQuitHabit(id, { slipDates: nextSlips });
+      showToast('Slip logged — your history and best streak are safe', {
+        actionLabel: 'Undo',
+        onAction: () => {
+          updateQuitHabit(id, { slipDates: prevSlips });
+        },
+      });
+    },
+    [todayKey, updateQuitHabit, showToast]
+  );
+
   // JSON Export / Import
   const exportData = useCallback(() => {
-    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings });
+    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings });
     downloadJsonFile(payload, `q-planner-backup-${todayKey}.json`);
     showToast('Backup exported as JSON', { tone: 'success' });
-  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings, todayKey, showToast]);
+  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings, todayKey, showToast]);
 
   const importData = useCallback(
     async (jsonText) => {
@@ -921,6 +994,7 @@ export function PlannerProvider({ children }) {
       const nextSettings = parsed.settings ? { ...DEFAULT_SETTINGS, ...parsed.settings } : settings;
       const nextPages = parsed.plannerPages || {};
       const nextLibrary = parsed.libraryItems || [];
+      const nextQuit = parsed.quitHabits || [];
       setTasks(parsed.tasks);
       setEvents(parsed.events);
       setHabits(parsed.habits);
@@ -928,6 +1002,7 @@ export function PlannerProvider({ children }) {
       setDailyNotes(parsed.dailyNotes);
       setPlannerPages(nextPages);
       setLibraryItems(nextLibrary);
+      setQuitHabits(nextQuit);
       setSettings(nextSettings);
 
       const ops = [
@@ -938,6 +1013,7 @@ export function PlannerProvider({ children }) {
         ...Object.keys(dailyNotes).map((dk) => ({ type: 'delete', col: 'dailyNotes', id: dk })),
         ...Object.keys(plannerPages).map((pid) => ({ type: 'delete', col: 'plannerPages', id: pid })),
         ...libraryItems.map((l) => ({ type: 'delete', col: 'libraryItems', id: l.id })),
+        ...quitHabits.map((q) => ({ type: 'delete', col: 'quitHabits', id: q.id })),
         ...parsed.tasks.map((t) => ({ type: 'set', col: 'tasks', id: t.id, data: t })),
         ...parsed.events.map((e) => ({ type: 'set', col: 'events', id: e.id, data: e })),
         ...parsed.habits.map((h) => ({ type: 'set', col: 'habits', id: h.id, data: h })),
@@ -960,6 +1036,7 @@ export function PlannerProvider({ children }) {
           data,
         })),
         ...nextLibrary.map((l) => ({ type: 'set', col: 'libraryItems', id: l.id, data: l })),
+        ...nextQuit.map((q) => ({ type: 'set', col: 'quitHabits', id: q.id, data: q })),
         { type: 'set', col: 'meta', id: 'settings', data: nextSettings },
       ];
       await handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
@@ -969,7 +1046,7 @@ export function PlannerProvider({ children }) {
       );
       return EMPTY_STATE;
     },
-    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings, handleRemoteWrite, showToast]
+    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings, handleRemoteWrite, showToast]
   );
 
   // Derived real stats (XP, level, streaks, daily completion)
@@ -1001,6 +1078,7 @@ export function PlannerProvider({ children }) {
       dailyNotes,
       plannerPages,
       libraryItems,
+      quitHabits,
       settings,
       todayKey,
       hasAnyData,
@@ -1040,6 +1118,10 @@ export function PlannerProvider({ children }) {
       updateLibraryItem,
       logLibraryProgress,
       deleteLibraryItem,
+      addQuitHabit,
+      updateQuitHabit,
+      deleteQuitHabit,
+      logQuitSlip,
       loadDemoData,
       resetDemoData,
       clearAllData,
@@ -1047,13 +1129,14 @@ export function PlannerProvider({ children }) {
       importData,
     }),
     [
-      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings, todayKey,
+      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings, todayKey,
       hasAnyData, hasDemoData, displayName, xp, streaks,
       user, authLoading, dataLoading, isOnline, syncStatus,
       signIn, signOut, updateSettings, addTask, updateTask, toggleTaskComplete,
       deleteTask, addEvent, updateEvent, deleteEvent, addHabit, updateHabit,
       deleteHabit, toggleHabitCompletion, setHabitProgress, pourWater, updateDailyNote,
-      savePlannerPage, deletePlannerPage, addLibraryItem, updateLibraryItem, logLibraryProgress, deleteLibraryItem, loadDemoData,
+      savePlannerPage, deletePlannerPage, addLibraryItem, updateLibraryItem, logLibraryProgress, deleteLibraryItem,
+      addQuitHabit, updateQuitHabit, deleteQuitHabit, logQuitSlip, loadDemoData,
       resetDemoData, clearAllData, exportData, importData,
     ]
   );

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { HabitIcon } from '../components/HabitIcon';
 import { HabitPlantArt } from '../components/HabitPlantArt';
+import { QuitHabitsTab } from '../components/QuitHabitsTab';
 import { WaterGlassTracker } from '../components/WaterGlassTracker';
 import { usePlanner } from '../context/PlannerContext';
 import { HABIT_PRESETS, getCategory } from '../utils/categories';
@@ -71,6 +72,8 @@ export function HabitsPage({ onOpenQuickAdd, onEditItem }) {
 
   const [chartRange, setChartRange] = useState('weekly'); // 'weekly' | 'monthly'
   const [expandedHistoryId, setExpandedHistoryId] = useState(null);
+  const [habitsTab, setHabitsTab] = useState('build'); // 'build' | 'quit'
+  const { quitHabits } = usePlanner();
 
   const weekDays = useMemo(
     () => getWeekDays(todayKey, settings.weekStartsOn ?? 1),
@@ -160,16 +163,48 @@ export function HabitsPage({ onOpenQuickAdd, onEditItem }) {
         </div>
 
         <div className="page-hero-actions">
-          <span className="chip" style={{ height: 36, padding: '0 14px', fontSize: 13, color: 'var(--deep-wine)' }}>
-            Level {xp.level}, {xp.stageName} · <span className="tabular">{xp.totalXP} XP</span>
-          </span>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenQuickAdd('habit', todayKey)}>
-            <Plus size={15} />
-            New habit
-          </button>
+          {habitsTab === 'build' && (
+            <>
+              <span className="chip" style={{ height: 36, padding: '0 14px', fontSize: 13, color: 'var(--deep-wine)' }}>
+                Level {xp.level}, {xp.stageName} · <span className="tabular">{xp.totalXP} XP</span>
+              </span>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenQuickAdd('habit', todayKey)}>
+                <Plus size={15} />
+                New habit
+              </button>
+            </>
+          )}
         </div>
       </section>
 
+      {/* Build vs Quit Tabs (Quit habits stay completely separate from XP, normal habits & 365 tree) */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+        <div className="segmented" role="tablist" aria-label="Habit sections">
+          {[
+            { id: 'build', label: `Build (${habits.length})` },
+            { id: 'quit', label: `Quit (${quitHabits.length})` },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={habitsTab === t.id}
+              className={`segmented-btn ${habitsTab === t.id ? 'active' : ''}`}
+              onClick={() => setHabitsTab(t.id)}
+            >
+              {habitsTab === t.id && (
+                <motion.span layoutId="habitsMainTab" className="segmented-bg" transition={{ type: 'spring', stiffness: 450, damping: 34 }} />
+              )}
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {habitsTab === 'quit' ? (
+        <QuitHabitsTab />
+      ) : (
+        <>
       {/* Level/XP Card + Animated Water Glass Card */}
       <div className="habits-hero-pair">
         <section className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 18 }}>
@@ -539,6 +574,8 @@ export function HabitsPage({ onOpenQuickAdd, onEditItem }) {
           </div>
         )}
       </section>
+        </>
+      )}
     </motion.div>
   );
 }

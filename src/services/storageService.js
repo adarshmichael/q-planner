@@ -1,5 +1,6 @@
 import { normalizeDailyNote, normalizeEvent, normalizeHabit, normalizeTask } from '../utils/schemas.js';
 import { normalizeLibraryItem } from '../utils/libraryCatalog.js';
+import { normalizeQuitHabit } from '../utils/quitHabits.js';
 
 // Local storage persistence & validated JSON import/export
 const STORAGE_KEY = 'q_planner_state_v1';
@@ -24,6 +25,7 @@ export const EMPTY_STATE = {
   dailyNotes: {},
   plannerPages: {},
   libraryItems: [],
+  quitHabits: [],
   settings: DEFAULT_SETTINGS,
 };
 
@@ -40,6 +42,7 @@ export function loadLocalState() {
       dailyNotes: parsed.dailyNotes && typeof parsed.dailyNotes === 'object' ? parsed.dailyNotes : {},
       plannerPages: parsed.plannerPages && typeof parsed.plannerPages === 'object' ? parsed.plannerPages : {},
       libraryItems: Array.isArray(parsed.libraryItems) ? parsed.libraryItems : [],
+      quitHabits: Array.isArray(parsed.quitHabits) ? parsed.quitHabits : [],
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
     };
   } catch {
@@ -55,10 +58,10 @@ export function saveLocalState(state) {
   }
 }
 
-export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages = {}, libraryItems = [], settings }) {
+export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages = {}, libraryItems = [], quitHabits = [], settings }) {
   return {
     app: 'Q Planner',
-    schemaVersion: 3,
+    schemaVersion: 4,
     exportedAt: new Date().toISOString(),
     data: {
       tasks,
@@ -68,6 +71,7 @@ export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNote
       dailyNotes,
       plannerPages,
       libraryItems,
+      quitHabits,
       settings,
     },
   };
@@ -142,6 +146,11 @@ export function parseAndValidateImport(jsonText) {
         .filter((i) => i && typeof i.title === 'string' && i.title.trim())
         .map((i) => normalizeLibraryItem(i, `lib_${crypto.randomUUID()}`))
     : [];
+  const cleanQuitHabits = Array.isArray(root.quitHabits)
+    ? root.quitHabits
+        .filter((q) => q && typeof q.title === 'string' && q.title.trim())
+        .map((q) => normalizeQuitHabit(q, `quit_${crypto.randomUUID()}`))
+    : [];
 
   return {
     tasks: cleanTasks,
@@ -151,6 +160,7 @@ export function parseAndValidateImport(jsonText) {
     dailyNotes: cleanDailyNotes,
     plannerPages: cleanPlannerPages,
     libraryItems: cleanLibraryItems,
+    quitHabits: cleanQuitHabits,
     settings: cleanSettings,
   };
 }

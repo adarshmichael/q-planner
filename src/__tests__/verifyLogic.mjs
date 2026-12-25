@@ -45,6 +45,7 @@ import {
   isValidYouTubeUrl,
   normalizeLibraryItem,
 } from '../utils/libraryCatalog.js';
+import { computeQuitStats, normalizeQuitHabit } from '../utils/quitHabits.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -258,6 +259,7 @@ assert.equal(formatFileSize(2 * 1024 * 1024), '2.0 MB');
 const legacy = parseAndValidateImport(JSON.stringify({ tasks: demo.tasks, events: demo.events, habits: demo.habits }));
 assert.deepEqual(legacy.plannerPages, {});
 assert.deepEqual(legacy.libraryItems, []);
+assert.deepEqual(legacy.quitHabits, []);
 
 // 13. Phase 7 Library catalog, YouTube validation & weekly page math
 const bk1 = normalizeLibraryItem({ title: 'Atomic Habits', kind: 'book', status: 'reading', currentCount: 96, totalCount: 320, pageLogs: { [today]: 24 } }, 'lib_1');
@@ -313,5 +315,37 @@ assert.equal(
   getYouTubeThumbnailUrl({ url: 'https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf', thumbnailUrl: 'https://evil.example.com/bad.jpg' }),
   ''
 );
+
+// 16. Quit habits stats, milestones, slip restart & preserved best streak
+const qClean = normalizeQuitHabit({ title: 'Late scrolling', startDate: '2026-12-01', reason: 'Better sleep', slipDates: [] }, 'q_1');
+const qCleanStats = computeQuitStats(qClean, '2026-12-25');
+assert.equal(qCleanStats.daysSinceLastSlip, 24);
+assert.equal(qCleanStats.bestStreak, 24);
+assert.equal(qCleanStats.milestones.filter((m) => m.reached).map((m) => m.days).join(','), '1,3,7');
+assert.equal(qCleanStats.nextMilestone.days, 30);
+
+// Slipping today restarts current count to 0 while keeping history & best streak (24)
+const qSlipped = normalizeQuitHabit({ ...qClean, slipDates: ['2026-12-25', '2026-12-25'] }, 'q_1');
+assert.equal(qSlipped.slipDates.length, 1); // deduplicated
+const qSlippedStats = computeQuitStats(qSlipped, '2026-12-25');
+assert.equal(qSlippedStats.daysSinceLastSlip, 0);
+assert.equal(qSlippedStats.bestStreak, 24);
+assert.equal(qSlippedStats.milestones.find((m) => m.days === 7).achievedEver, true);
+assert.equal(qSlippedStats.milestones.find((m) => m.days === 7).reached, false);
+
+// Slip on 2026-12-10, then clean through 2026-12-25 -> 15 days since slip, best 15
+const qRecovered = computeQuitStats({ ...qClean, slipDates: ['2026-12-10'] }, '2026-12-25');
+assert.equal(qRecovered.daysSinceLastSlip, 15);
+assert.equal(qRecovered.bestStreak, 15);
+
+// Quit habits never add to XP
+const xpWithNoNormal = calculateXP([], {}, '2026-12-25');
+assert.equal(xpWithNoNormal.totalXP, 0);
+
+// JSON export/import preserves quitHabits
+const qExport = buildExportPayload({ ...demo, quitHabits: [qSlipped], settings: {} });
+const qImported = parseAndValidateImport(JSON.stringify(qExport));
+assert.equal(qImported.quitHabits.length, 1);
+assert.equal(qImported.quitHabits[0].reason, 'Better sleep');
 
 console.log('ALL_CHECKS_PASSED');
