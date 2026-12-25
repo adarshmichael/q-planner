@@ -303,6 +303,7 @@ export function CalendarPage({ initialView = 'week', initialDate, onOpenQuickAdd
     dragRef.current = initial;
 
     if (immediate) {
+      window.getSelection?.()?.removeAllRanges?.();
       if (options.immediate && isTouch) {
         initial.active = true;
         const slot = resolveSlotFromPoint(e.clientX, e.clientY);
@@ -314,6 +315,7 @@ export function CalendarPage({ initialView = 'week', initialDate, onOpenQuickAdd
       if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = setTimeout(() => {
         if (!dragRef.current || dragRef.current.item.id !== item.id) return;
+        window.getSelection?.()?.removeAllRanges?.();
         const slot = resolveSlotFromPoint(dragRef.current.x, dragRef.current.y);
         dragRef.current = {
           ...dragRef.current,
@@ -658,6 +660,8 @@ export function CalendarPage({ initialView = 'week', initialDate, onOpenQuickAdd
                               opacity: isMovingThis ? 0.38 : item.completed ? 0.65 : 1,
                             }}
                             onPointerDown={(e) => startMoveDrag(e, item.kind, item.raw)}
+                            onContextMenu={(e) => e.preventDefault()}
+                            onDragStart={(e) => e.preventDefault()}
                             onClick={(e) => {
                               e.stopPropagation();
                               if (suppressClickRef.current) {
@@ -686,6 +690,8 @@ export function CalendarPage({ initialView = 'week', initialDate, onOpenQuickAdd
                               <span
                                 className="cal-drag-grip"
                                 title="Drag to move"
+                                onContextMenu={(e) => e.preventDefault()}
+                                onDragStart={(e) => e.preventDefault()}
                                 onPointerDown={(e) => {
                                   e.stopPropagation();
                                   startMoveDrag(e, item.kind, item.raw, { immediate: true });
@@ -700,6 +706,8 @@ export function CalendarPage({ initialView = 'week', initialDate, onOpenQuickAdd
                               className="cal-resize-handle"
                               title="Drag to resize duration"
                               aria-label={`Resize duration of ${item.title}`}
+                              onContextMenu={(e) => e.preventDefault()}
+                              onDragStart={(e) => e.preventDefault()}
                               onPointerDown={(e) => startResizeDrag(e, item)}
                             >
                               <span className="cal-resize-pill" />
@@ -737,6 +745,8 @@ export function CalendarPage({ initialView = 'week', initialDate, onOpenQuickAdd
                     <div
                       key={t.id}
                       className={`to-place-item ${isDraggingThis ? 'dragging' : ''}`}
+                      onContextMenu={(e) => e.preventDefault()}
+                      onDragStart={(e) => e.preventDefault()}
                       onPointerDown={(e) => {
                         if (e.target.closest('button')) return;
                         startMoveDrag(e, 'task', t);
@@ -792,6 +802,8 @@ export function CalendarPage({ initialView = 'week', initialDate, onOpenQuickAdd
                         className="cal-drag-grip"
                         style={{ touchAction: 'none', color: 'var(--text-muted)' }}
                         title="Drag onto calendar"
+                        onContextMenu={(e) => e.preventDefault()}
+                        onDragStart={(e) => e.preventDefault()}
                         onPointerDown={(e) => {
                           e.stopPropagation();
                           startMoveDrag(e, 'task', t, { immediate: true });

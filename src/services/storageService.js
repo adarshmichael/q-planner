@@ -1,4 +1,5 @@
 import { normalizeDailyNote, normalizeEvent, normalizeHabit, normalizeTask } from '../utils/schemas.js';
+import { normalizeLibraryItem } from '../utils/libraryCatalog.js';
 
 // Local storage persistence & validated JSON import/export
 const STORAGE_KEY = 'q_planner_state_v1';
@@ -22,6 +23,7 @@ export const EMPTY_STATE = {
   habitLogs: {},
   dailyNotes: {},
   plannerPages: {},
+  libraryItems: [],
   settings: DEFAULT_SETTINGS,
 };
 
@@ -37,6 +39,7 @@ export function loadLocalState() {
       habitLogs: parsed.habitLogs && typeof parsed.habitLogs === 'object' ? parsed.habitLogs : {},
       dailyNotes: parsed.dailyNotes && typeof parsed.dailyNotes === 'object' ? parsed.dailyNotes : {},
       plannerPages: parsed.plannerPages && typeof parsed.plannerPages === 'object' ? parsed.plannerPages : {},
+      libraryItems: Array.isArray(parsed.libraryItems) ? parsed.libraryItems : [],
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
     };
   } catch {
@@ -52,10 +55,10 @@ export function saveLocalState(state) {
   }
 }
 
-export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages = {}, settings }) {
+export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages = {}, libraryItems = [], settings }) {
   return {
     app: 'Q Planner',
-    schemaVersion: 2,
+    schemaVersion: 3,
     exportedAt: new Date().toISOString(),
     data: {
       tasks,
@@ -64,6 +67,7 @@ export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNote
       habitLogs,
       dailyNotes,
       plannerPages,
+      libraryItems,
       settings,
     },
   };
@@ -133,6 +137,11 @@ export function parseAndValidateImport(jsonText) {
 
   const cleanPlannerPages =
     root.plannerPages && typeof root.plannerPages === 'object' ? root.plannerPages : {};
+  const cleanLibraryItems = Array.isArray(root.libraryItems)
+    ? root.libraryItems
+        .filter((i) => i && typeof i.title === 'string' && i.title.trim())
+        .map((i) => normalizeLibraryItem(i, `lib_${crypto.randomUUID()}`))
+    : [];
 
   return {
     tasks: cleanTasks,
@@ -141,6 +150,7 @@ export function parseAndValidateImport(jsonText) {
     habitLogs: cleanHabitLogs,
     dailyNotes: cleanDailyNotes,
     plannerPages: cleanPlannerPages,
+    libraryItems: cleanLibraryItems,
     settings: cleanSettings,
   };
 }

@@ -32,6 +32,7 @@ import {
   getNextRecurrenceDate,
 } from '../utils/gamification';
 import { normalizeHabit, normalizeTask } from '../utils/schemas';
+import { normalizeLibraryItem } from '../utils/libraryCatalog';
 import { useToast } from './ToastContext';
 
 const PlannerContext = createContext(null);
@@ -53,6 +54,7 @@ export function PlannerProvider({ children }) {
   const [habitLogs, setHabitLogs] = useState(initialLocal.habitLogs);
   const [dailyNotes, setDailyNotes] = useState(initialLocal.dailyNotes);
   const [plannerPages, setPlannerPages] = useState(initialLocal.plannerPages || {});
+  const [libraryItems, setLibraryItems] = useState(initialLocal.libraryItems || []);
   const [settings, setSettings] = useState(initialLocal.settings);
 
   const [user, setUser] = useState(null);
@@ -67,8 +69,8 @@ export function PlannerProvider({ children }) {
   const todayKey = getTodayKey();
   const userRef = useRef(null);
   userRef.current = user;
-  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings });
-  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings };
+  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings });
+  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings };
 
   // Apply appearance tokens to <html>
   useEffect(() => {
@@ -101,9 +103,9 @@ export function PlannerProvider({ children }) {
   // Mirror state to localStorage when in local mode (not signed into cloud)
   useEffect(() => {
     if (!user) {
-      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings });
+      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings });
     }
-  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings]);
+  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -124,6 +126,7 @@ export function PlannerProvider({ children }) {
           setHabitLogs(local.habitLogs);
           setDailyNotes(local.dailyNotes);
           setPlannerPages(local.plannerPages || {});
+          setLibraryItems(local.libraryItems || []);
           setSettings(local.settings);
           setSyncError(null);
         }
@@ -175,6 +178,10 @@ export function PlannerProvider({ children }) {
       },
       onPlannerPages: (map) => {
         setPlannerPages(map);
+        markSettled();
+      },
+      onLibraryItems: (list) => {
+        setLibraryItems(list);
         markSettled();
       },
       onSettings: (remote) => {
@@ -815,24 +822,112 @@ export function PlannerProvider({ children }) {
     [handleRemoteWrite, showToast]
   );
 
+  // Library CRUD (users/{uid}/libraryItems/{itemId})
+  const addLibraryItem = useCallback(
+    (input) => {
+      const nowIso = new Date().toISOString();
+      const id = makeId('lib');
+      const isFinished = input.status === 'finished';
+      const initialPages = input.kind === 'book' && Number(input.currentCount) > 0
+        ? { [todayKey]: Number(input.currentCount) }
+        : {};
+      const item = normalizeLibraryItem(
+        {
+          ...input,
+          id,
+          finishedDate: isFinished ? todayKey : null,
+          pageLogs: initialPages,
+          isDemo: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        id
+      );
+      stateRef.current.libraryItems = [item, ...stateRef.current.libraryItems];
+      setLibraryItems((prev) => [item, ...prev]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'libraryItems', item.id, item));
+      return item;
+    },
+    [todayKey, handleRemoteWrite]
+  );
+
+  const updateLibraryItem = useCallback(
+    (id, patch) => {
+      const target = stateRef.current.libraryItems.find((i) => i.id === id);
+      if (!target) return;
+      const updated = normalizeLibraryItem({ ...target, ...patch, updatedAt: new Date().toISOString() }, id);
+      stateRef.current.libraryItems = stateRef.current.libraryItems.map((i) => (i.id === id ? updated : i));
+      setLibraryItems((prev) => prev.map((i) => (i.id === id ? updated : i)));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'libraryItems', id, updated));
+    },
+    [handleRemoteWrite]
+  );
+
+  const logLibraryProgress = useCallback(
+    (id, nextCount, extraPatch = {}) => {
+      const target = stateRef.current.libraryItems.find((i) => i.id === id);
+      if (!target) return;
+      const total = Number(extraPatch.totalCount ?? target.totalCount) || 0;
+      const clampedNext = Math.max(0, Math.min(total > 0 ? total : 99999, Math.round(Number(nextCount) || 0)));
+      const delta = clampedNext - (Number(target.currentCount) || 0);
+      const nextLogs = { ...(target.pageLogs || {}) };
+      if (target.kind === 'book' && delta > 0) {
+        nextLogs[todayKey] = (Number(nextLogs[todayKey]) || 0) + delta;
+      }
+      const autoFinished = total > 0 && clampedNext >= total;
+      const nextStatus = autoFinished ? 'finished' : (extraPatch.status || target.status);
+      const finishedDate = nextStatus === 'finished' ? (target.finishedDate || todayKey) : null;
+
+      updateLibraryItem(id, {
+        ...extraPatch,
+        currentCount: clampedNext,
+        status: nextStatus,
+        finishedDate,
+        pageLogs: nextLogs,
+      });
+    },
+    [todayKey, updateLibraryItem]
+  );
+
+  const deleteLibraryItem = useCallback(
+    (id) => {
+      const removed = stateRef.current.libraryItems.find((i) => i.id === id);
+      if (!removed) return;
+      stateRef.current.libraryItems = stateRef.current.libraryItems.filter((i) => i.id !== id);
+      setLibraryItems((prev) => prev.filter((i) => i.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'libraryItems', id));
+      showToast('Removed from library', {
+        actionLabel: 'Undo',
+        onAction: () => {
+          stateRef.current.libraryItems = [removed, ...stateRef.current.libraryItems];
+          setLibraryItems((prev) => [removed, ...prev]);
+          handleRemoteWrite((uid) => remotePutDoc(uid, 'libraryItems', removed.id, removed));
+        },
+      });
+    },
+    [handleRemoteWrite, showToast]
+  );
+
   // JSON Export / Import
   const exportData = useCallback(() => {
-    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings });
+    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings });
     downloadJsonFile(payload, `q-planner-backup-${todayKey}.json`);
     showToast('Backup exported as JSON', { tone: 'success' });
-  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings, todayKey, showToast]);
+  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings, todayKey, showToast]);
 
   const importData = useCallback(
     async (jsonText) => {
       const parsed = parseAndValidateImport(jsonText);
       const nextSettings = parsed.settings ? { ...DEFAULT_SETTINGS, ...parsed.settings } : settings;
       const nextPages = parsed.plannerPages || {};
+      const nextLibrary = parsed.libraryItems || [];
       setTasks(parsed.tasks);
       setEvents(parsed.events);
       setHabits(parsed.habits);
       setHabitLogs(parsed.habitLogs);
       setDailyNotes(parsed.dailyNotes);
       setPlannerPages(nextPages);
+      setLibraryItems(nextLibrary);
       setSettings(nextSettings);
 
       const ops = [
@@ -842,6 +937,7 @@ export function PlannerProvider({ children }) {
         ...Object.keys(habitLogs).map((dk) => ({ type: 'delete', col: 'habitLogs', id: dk })),
         ...Object.keys(dailyNotes).map((dk) => ({ type: 'delete', col: 'dailyNotes', id: dk })),
         ...Object.keys(plannerPages).map((pid) => ({ type: 'delete', col: 'plannerPages', id: pid })),
+        ...libraryItems.map((l) => ({ type: 'delete', col: 'libraryItems', id: l.id })),
         ...parsed.tasks.map((t) => ({ type: 'set', col: 'tasks', id: t.id, data: t })),
         ...parsed.events.map((e) => ({ type: 'set', col: 'events', id: e.id, data: e })),
         ...parsed.habits.map((h) => ({ type: 'set', col: 'habits', id: h.id, data: h })),
@@ -863,6 +959,7 @@ export function PlannerProvider({ children }) {
           id: pid,
           data,
         })),
+        ...nextLibrary.map((l) => ({ type: 'set', col: 'libraryItems', id: l.id, data: l })),
         { type: 'set', col: 'meta', id: 'settings', data: nextSettings },
       ];
       await handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
@@ -872,7 +969,7 @@ export function PlannerProvider({ children }) {
       );
       return EMPTY_STATE;
     },
-    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings, handleRemoteWrite, showToast]
+    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings, handleRemoteWrite, showToast]
   );
 
   // Derived real stats (XP, level, streaks, daily completion)
@@ -903,6 +1000,7 @@ export function PlannerProvider({ children }) {
       habitLogs,
       dailyNotes,
       plannerPages,
+      libraryItems,
       settings,
       todayKey,
       hasAnyData,
@@ -938,6 +1036,10 @@ export function PlannerProvider({ children }) {
       updateDailyNote,
       savePlannerPage,
       deletePlannerPage,
+      addLibraryItem,
+      updateLibraryItem,
+      logLibraryProgress,
+      deleteLibraryItem,
       loadDemoData,
       resetDemoData,
       clearAllData,
@@ -945,13 +1047,13 @@ export function PlannerProvider({ children }) {
       importData,
     }),
     [
-      tasks, events, habits, habitLogs, dailyNotes, plannerPages, settings, todayKey,
+      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, settings, todayKey,
       hasAnyData, hasDemoData, displayName, xp, streaks,
       user, authLoading, dataLoading, isOnline, syncStatus,
       signIn, signOut, updateSettings, addTask, updateTask, toggleTaskComplete,
       deleteTask, addEvent, updateEvent, deleteEvent, addHabit, updateHabit,
       deleteHabit, toggleHabitCompletion, setHabitProgress, pourWater, updateDailyNote,
-      savePlannerPage, deletePlannerPage, loadDemoData,
+      savePlannerPage, deletePlannerPage, addLibraryItem, updateLibraryItem, logLibraryProgress, deleteLibraryItem, loadDemoData,
       resetDemoData, clearAllData, exportData, importData,
     ]
   );

@@ -35,6 +35,16 @@ import {
   getLinkedPagesCount,
 } from '../utils/yearlyCatalog.js';
 import { formatFileSize } from '../services/pdfStore.js';
+import {
+  buildVideoThumbUrl,
+  buildYouTubeEmbed,
+  calculateFinishedInYear,
+  calculatePagesReadInWeek,
+  getYouTubeThumbnailUrl,
+  isSafeYouTubeThumbUrl,
+  isValidYouTubeUrl,
+  normalizeLibraryItem,
+} from '../utils/libraryCatalog.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -247,5 +257,61 @@ assert.equal(formatFileSize(2 * 1024 * 1024), '2.0 MB');
 // Legacy JSON backup without plannerPages still imports cleanly
 const legacy = parseAndValidateImport(JSON.stringify({ tasks: demo.tasks, events: demo.events, habits: demo.habits }));
 assert.deepEqual(legacy.plannerPages, {});
+assert.deepEqual(legacy.libraryItems, []);
+
+// 13. Phase 7 Library catalog, YouTube validation & weekly page math
+const bk1 = normalizeLibraryItem({ title: 'Atomic Habits', kind: 'book', status: 'reading', currentCount: 96, totalCount: 320, pageLogs: { [today]: 24 } }, 'lib_1');
+const bk2 = normalizeLibraryItem({ title: 'Four Thousand Weeks', kind: 'book', status: 'finished', currentCount: 288, totalCount: 288, finishedDate: today, pageLogs: { [today]: 16 } }, 'lib_2');
+assert.equal(calculatePagesReadInWeek([bk1, bk2], getWeekDays(today, 1)), 40);
+assert.equal(calculateFinishedInYear([bk1, bk2], Number(today.slice(0, 4))), 1);
+assert.equal(isValidYouTubeUrl('https://www.youtube.com/playlist?list=PL12345'), true);
+assert.equal(isValidYouTubeUrl('https://youtu.be/dQw4w9WgXcQ'), true);
+assert.equal(isValidYouTubeUrl('https://evil.example.com/playlist'), false);
+assert.equal(isValidYouTubeUrl('javascript:alert(1)'), false);
+
+// 14. YouTube safe ID-only embed URL builder
+const ytVideo = buildYouTubeEmbed('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s');
+assert.equal(ytVideo.type, 'video');
+assert.equal(ytVideo.embedUrl, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0');
+
+const ytShort = buildYouTubeEmbed('https://youtu.be/dQw4w9WgXcQ');
+assert.equal(ytShort.embedUrl, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0');
+
+const ytShorts = buildYouTubeEmbed('https://www.youtube.com/shorts/dQw4w9WgXcQ');
+assert.equal(ytShorts.type, 'video');
+assert.equal(ytShorts.embedUrl, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0');
+
+const ytPlaylist = buildYouTubeEmbed('https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf');
+assert.equal(ytPlaylist.type, 'playlist');
+assert.equal(ytPlaylist.embedUrl, 'https://www.youtube-nocookie.com/embed/videoseries?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf&rel=0');
+
+const ytCombo = buildYouTubeEmbed('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf');
+assert.equal(ytCombo.type, 'video+playlist');
+assert.equal(ytCombo.embedUrl, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf&rel=0');
+
+assert.equal(buildYouTubeEmbed('https://www.youtube.com/watch?v=bad'), null);
+assert.equal(buildYouTubeEmbed('https://www.youtube.com/@somechannel'), null);
+assert.equal(buildYouTubeEmbed('https://evil.example.com/watch?v=dQw4w9WgXcQ'), null);
+assert.equal(buildYouTubeEmbed('https://www.youtube.com/playlist?list=<script>alert(1)</script>'), null);
+
+// 15. YouTube thumbnail resolution & safe URL checks (including already-saved items)
+assert.equal(buildVideoThumbUrl('dQw4w9WgXcQ'), 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+assert.equal(buildVideoThumbUrl('bad'), '');
+assert.equal(isSafeYouTubeThumbUrl('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'), true);
+assert.equal(isSafeYouTubeThumbUrl('https://evil.example.com/img.jpg'), false);
+assert.equal(isSafeYouTubeThumbUrl('http://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'), false);
+
+assert.equal(
+  getYouTubeThumbnailUrl({ url: 'https://www.youtube.com/shorts/dQw4w9WgXcQ' }),
+  'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+);
+assert.equal(
+  getYouTubeThumbnailUrl({ url: 'https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf', thumbnailVideoId: 'dQw4w9WgXcQ' }),
+  'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
+);
+assert.equal(
+  getYouTubeThumbnailUrl({ url: 'https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf', thumbnailUrl: 'https://evil.example.com/bad.jpg' }),
+  ''
+);
 
 console.log('ALL_CHECKS_PASSED');
