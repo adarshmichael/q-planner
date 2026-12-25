@@ -477,7 +477,7 @@ export function HomePage({ onNavigate, onOpenQuickAdd, onEditItem }) {
           </div>
         </div>
 
-        {/* Floating white pill action bar — shows only existing features (Write, Focus, Board pending!) */}
+        {/* Floating white pill action bar */}
         <div className="hero-quick-wrap">
           <form className="hero-quick-bar" onSubmit={handleHeroQuickSubmit}>
             <input
@@ -493,6 +493,14 @@ export function HomePage({ onNavigate, onOpenQuickAdd, onEditItem }) {
             </button>
             <span className="hero-quick-divider" aria-hidden="true" />
             <div className="hero-quick-links">
+              <button
+                type="button"
+                className="hero-quick-chip"
+                onClick={() => onNavigate('notes')}
+              >
+                <PencilLine size={15} />
+                Write
+              </button>
               <button
                 type="button"
                 className="hero-quick-chip"

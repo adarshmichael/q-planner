@@ -29,6 +29,7 @@ export function subscribeUserData(uid, callbacks) {
     plannerPages: { pending: false, fromCache: false },
     libraryItems: { pending: false, fromCache: false },
     quitHabits: { pending: false, fromCache: false },
+    notes: { pending: false, fromCache: false },
     settings: { pending: false, fromCache: false },
   };
 
@@ -127,6 +128,16 @@ export function subscribeUserData(uid, callbacks) {
       (snap) => {
         snapshotMeta.quitHabits = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
         callbacks.onQuitHabits?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userCol(uid, 'notes'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.notes = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        callbacks.onNotes?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         emitSyncMeta();
       },
       (err) => callbacks.onError?.(err)

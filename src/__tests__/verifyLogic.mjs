@@ -46,6 +46,15 @@ import {
   normalizeLibraryItem,
 } from '../utils/libraryCatalog.js';
 import { computeQuitStats, normalizeQuitHabit } from '../utils/quitHabits.js';
+import {
+  countWordsAndChars,
+  extractFolders,
+  filterNotes,
+  normalizeNote,
+  sanitizeRichHtml,
+  sanitizeSafeUrl,
+  stripHtmlToText,
+} from '../utils/notesUtils.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -260,6 +269,7 @@ const legacy = parseAndValidateImport(JSON.stringify({ tasks: demo.tasks, events
 assert.deepEqual(legacy.plannerPages, {});
 assert.deepEqual(legacy.libraryItems, []);
 assert.deepEqual(legacy.quitHabits, []);
+assert.deepEqual(legacy.notes, []);
 
 // 13. Phase 7 Library catalog, YouTube validation & weekly page math
 const bk1 = normalizeLibraryItem({ title: 'Atomic Habits', kind: 'book', status: 'reading', currentCount: 96, totalCount: 320, pageLogs: { [today]: 24 } }, 'lib_1');
@@ -347,5 +357,76 @@ const qExport = buildExportPayload({ ...demo, quitHabits: [qSlipped], settings: 
 const qImported = parseAndValidateImport(JSON.stringify(qExport));
 assert.equal(qImported.quitHabits.length, 1);
 assert.equal(qImported.quitHabits[0].reason, 'Better sleep');
+
+// 17. Phase 8 (Module 1): Notes sanitizer, folders, pin sorting, search & JSON backup
+assert.equal(sanitizeSafeUrl('https://example.com/a?x=1'), 'https://example.com/a?x=1');
+assert.equal(sanitizeSafeUrl('http://example.com'), 'http://example.com/');
+assert.equal(sanitizeSafeUrl('javascript:alert(1)'), null);
+assert.equal(sanitizeSafeUrl('data:text/html,<script>alert(1)</script>'), null);
+assert.equal(sanitizeSafeUrl('java\tscript:alert(1)'), null);
+
+const dirtyHtml = [
+  '<p onclick="evil()" style="color:red">Hello <b>world</b> and <i>friends</i></p>',
+  '<script>alert("xss")</script>',
+  '<scr<script>ipt>alert(2)</scr</script>ipt>',
+  '<style>body{display:none}</style>',
+  '<img src="x" onerror="alert(3)">',
+  '<iframe src="https://evil.example"></iframe>',
+  '<ul><li>One</li><li>Two</li></ul>',
+  '<blockquote>Quiet quote</blockquote>',
+  '<a href="javascript:alert(4)">Bad link</a>',
+  '<a href="https://example.com?a=1&amp;b=2" onclick="x()">Safe link</a>',
+].join('');
+const cleanHtml = sanitizeRichHtml(dirtyHtml);
+assert.ok(!cleanHtml.includes('<script'), 'script tag must be stripped');
+assert.ok(!cleanHtml.includes('<style'), 'style tag must be stripped');
+assert.ok(!cleanHtml.includes('<iframe'), 'iframe tag must be stripped');
+assert.ok(!cleanHtml.includes('<img'), 'img tag must be stripped');
+assert.ok(!cleanHtml.includes('onerror'), 'onerror attr must be stripped');
+assert.ok(!cleanHtml.includes('onclick'), 'onclick attr must be stripped');
+assert.ok(!cleanHtml.includes('style='), 'style attr must be stripped');
+assert.ok(!cleanHtml.includes('javascript:'), 'javascript: URL must be stripped');
+assert.ok(cleanHtml.includes('<b>world</b>'));
+assert.ok(cleanHtml.includes('<i>friends</i>'));
+assert.ok(cleanHtml.includes('<ul><li>One</li><li>Two</li></ul>'));
+assert.ok(cleanHtml.includes('<blockquote>Quiet quote</blockquote>'));
+assert.ok(cleanHtml.includes('Bad link'));
+assert.ok(cleanHtml.includes('href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer"'));
+
+const plain = stripHtmlToText(cleanHtml);
+assert.ok(plain.includes('Hello world and friends'));
+assert.ok(plain.includes('Quiet quote'));
+assert.ok(!plain.includes('alert('));
+
+const wc = countWordsAndChars('<p>One two   three</p><p>four</p>');
+assert.equal(wc.words, 4);
+
+const n1 = normalizeNote({ title: '  ', contentHtml: dirtyHtml, folder: 'Journal', pinned: false, updatedAt: '2026-12-25T10:00:00.000Z' }, 'note_1');
+assert.equal(n1.title, 'Untitled note');
+assert.equal(n1.folder, 'Journal');
+assert.ok(!n1.contentHtml.includes('<script'));
+
+const n2 = normalizeNote({ title: 'Pinned idea', contentHtml: '<p>Cherish calm</p>', folder: 'Ideas', pinned: true, updatedAt: '2026-12-24T10:00:00.000Z' }, 'note_2');
+const foldersList = extractFolders([n1, n2], ['Travel']);
+assert.equal(foldersList[0], 'General');
+assert.ok(foldersList.includes('Journal'));
+assert.ok(foldersList.includes('Travel'));
+
+const allSorted = filterNotes([n1, n2], { scope: 'all' });
+assert.equal(allSorted[0].id, 'note_2'); // pinned first even though older
+assert.equal(filterNotes([n1, n2], { scope: 'pinned' }).length, 1);
+assert.equal(filterNotes([n1, n2], { scope: 'folder', folder: 'Journal' })[0].id, 'note_1');
+assert.equal(filterNotes([n1, n2], { scope: 'all', query: 'calm' })[0].id, 'note_2');
+
+// Export v5 includes sanitized notes and preserves backup round-trip
+const nExport = buildExportPayload({ ...demo, notes: [n1, n2], settings: {} });
+assert.equal(nExport.schemaVersion, 5);
+const nImported = parseAndValidateImport(JSON.stringify(nExport));
+assert.equal(nImported.notes.length, 2);
+assert.ok(nImported.notes.some((x) => x.title === 'Pinned idea' && x.pinned === true));
+// Notes-only JSON backup also imports cleanly
+const nOnly = parseAndValidateImport(JSON.stringify({ notes: [{ title: 'Solo', contentHtml: '<p>Hi</p><script>bad()</script>' }] }));
+assert.equal(nOnly.notes.length, 1);
+assert.equal(nOnly.notes[0].contentHtml, '<p>Hi</p>');
 
 console.log('ALL_CHECKS_PASSED');

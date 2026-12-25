@@ -43,7 +43,7 @@ export function GuideModal({ open, onClose }) {
     {
       icon: Sprout,
       title: 'Installed & ready for Version 1',
-      body: 'Use the Install button in the header to add Q Planner to your phone or laptop home screen for full-screen standalone launch. Future phases will add Write, Focus, and Board.',
+      body: 'Use the Install button in the header to add Q Planner to your phone or laptop home screen for full-screen standalone launch. Notes is live under Write; upcoming modules will add Goals, Focus, Finance, and Favorites.',
     },
   ];
 

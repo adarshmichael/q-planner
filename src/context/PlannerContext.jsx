@@ -34,6 +34,7 @@ import {
 import { normalizeHabit, normalizeTask } from '../utils/schemas';
 import { normalizeLibraryItem } from '../utils/libraryCatalog';
 import { normalizeQuitHabit } from '../utils/quitHabits';
+import { normalizeNote } from '../utils/notesUtils';
 import { useToast } from './ToastContext';
 
 const PlannerContext = createContext(null);
@@ -57,6 +58,7 @@ export function PlannerProvider({ children }) {
   const [plannerPages, setPlannerPages] = useState(initialLocal.plannerPages || {});
   const [libraryItems, setLibraryItems] = useState(initialLocal.libraryItems || []);
   const [quitHabits, setQuitHabits] = useState(initialLocal.quitHabits || []);
+  const [notes, setNotes] = useState(initialLocal.notes || []);
   const [settings, setSettings] = useState(initialLocal.settings);
 
   const [user, setUser] = useState(null);
@@ -71,8 +73,8 @@ export function PlannerProvider({ children }) {
   const todayKey = getTodayKey();
   const userRef = useRef(null);
   userRef.current = user;
-  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings });
-  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings };
+  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings });
+  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings };
 
   // Apply appearance tokens to <html>
   useEffect(() => {
@@ -105,9 +107,9 @@ export function PlannerProvider({ children }) {
   // Mirror state to localStorage when in local mode (not signed into cloud)
   useEffect(() => {
     if (!user) {
-      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings });
+      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings });
     }
-  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings]);
+  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -130,6 +132,7 @@ export function PlannerProvider({ children }) {
           setPlannerPages(local.plannerPages || {});
           setLibraryItems(local.libraryItems || []);
           setQuitHabits(local.quitHabits || []);
+          setNotes(local.notes || []);
           setSettings(local.settings);
           setSyncError(null);
         }
@@ -189,6 +192,10 @@ export function PlannerProvider({ children }) {
       },
       onQuitHabits: (list) => {
         setQuitHabits(list);
+        markSettled();
+      },
+      onNotes: (list) => {
+        setNotes(list.map((n) => normalizeNote(n, n.id)));
         markSettled();
       },
       onSettings: (remote) => {
@@ -981,12 +988,78 @@ export function PlannerProvider({ children }) {
     [todayKey, updateQuitHabit, showToast]
   );
 
+  // Notes CRUD (users/{uid}/notes/{noteId})
+  const addNote = useCallback(
+    (input = {}) => {
+      const nowIso = new Date().toISOString();
+      const id = makeId('note');
+      const note = normalizeNote(
+        {
+          ...input,
+          id,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        id
+      );
+      stateRef.current.notes = [note, ...stateRef.current.notes];
+      setNotes((prev) => [note, ...prev]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'notes', note.id, note));
+      return note;
+    },
+    [handleRemoteWrite]
+  );
+
+  const updateNote = useCallback(
+    (id, patch) => {
+      const target = stateRef.current.notes.find((n) => n.id === id);
+      if (!target) return null;
+      const updated = normalizeNote(
+        { ...target, ...patch, id, updatedAt: new Date().toISOString() },
+        id
+      );
+      stateRef.current.notes = stateRef.current.notes.map((n) => (n.id === id ? updated : n));
+      setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'notes', id, updated));
+      return updated;
+    },
+    [handleRemoteWrite]
+  );
+
+  const toggleNotePin = useCallback(
+    (id) => {
+      const target = stateRef.current.notes.find((n) => n.id === id);
+      if (!target) return;
+      updateNote(id, { pinned: !target.pinned });
+    },
+    [updateNote]
+  );
+
+  const deleteNote = useCallback(
+    (id) => {
+      const removed = stateRef.current.notes.find((n) => n.id === id);
+      if (!removed) return;
+      stateRef.current.notes = stateRef.current.notes.filter((n) => n.id !== id);
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'notes', id));
+      showToast('Note deleted', {
+        actionLabel: 'Undo',
+        onAction: () => {
+          stateRef.current.notes = [removed, ...stateRef.current.notes];
+          setNotes((prev) => [removed, ...prev]);
+          handleRemoteWrite((uid) => remotePutDoc(uid, 'notes', removed.id, removed));
+        },
+      });
+    },
+    [handleRemoteWrite, showToast]
+  );
+
   // JSON Export / Import
   const exportData = useCallback(() => {
-    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings });
+    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings });
     downloadJsonFile(payload, `q-planner-backup-${todayKey}.json`);
     showToast('Backup exported as JSON', { tone: 'success' });
-  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings, todayKey, showToast]);
+  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings, todayKey, showToast]);
 
   const importData = useCallback(
     async (jsonText) => {
@@ -995,6 +1068,7 @@ export function PlannerProvider({ children }) {
       const nextPages = parsed.plannerPages || {};
       const nextLibrary = parsed.libraryItems || [];
       const nextQuit = parsed.quitHabits || [];
+      const nextNotes = parsed.notes || [];
       setTasks(parsed.tasks);
       setEvents(parsed.events);
       setHabits(parsed.habits);
@@ -1003,6 +1077,7 @@ export function PlannerProvider({ children }) {
       setPlannerPages(nextPages);
       setLibraryItems(nextLibrary);
       setQuitHabits(nextQuit);
+      setNotes(nextNotes);
       setSettings(nextSettings);
 
       const ops = [
@@ -1014,6 +1089,7 @@ export function PlannerProvider({ children }) {
         ...Object.keys(plannerPages).map((pid) => ({ type: 'delete', col: 'plannerPages', id: pid })),
         ...libraryItems.map((l) => ({ type: 'delete', col: 'libraryItems', id: l.id })),
         ...quitHabits.map((q) => ({ type: 'delete', col: 'quitHabits', id: q.id })),
+        ...notes.map((n) => ({ type: 'delete', col: 'notes', id: n.id })),
         ...parsed.tasks.map((t) => ({ type: 'set', col: 'tasks', id: t.id, data: t })),
         ...parsed.events.map((e) => ({ type: 'set', col: 'events', id: e.id, data: e })),
         ...parsed.habits.map((h) => ({ type: 'set', col: 'habits', id: h.id, data: h })),
@@ -1037,16 +1113,17 @@ export function PlannerProvider({ children }) {
         })),
         ...nextLibrary.map((l) => ({ type: 'set', col: 'libraryItems', id: l.id, data: l })),
         ...nextQuit.map((q) => ({ type: 'set', col: 'quitHabits', id: q.id, data: q })),
+        ...nextNotes.map((n) => ({ type: 'set', col: 'notes', id: n.id, data: n })),
         { type: 'set', col: 'meta', id: 'settings', data: nextSettings },
       ];
       await handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
       showToast(
-        `Imported ${parsed.tasks.length} tasks, ${parsed.events.length} events, ${parsed.habits.length} habits`,
+        `Imported ${parsed.tasks.length} tasks, ${parsed.events.length} events, ${parsed.habits.length} habits, ${nextNotes.length} notes`,
         { tone: 'success' }
       );
       return EMPTY_STATE;
     },
-    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings, handleRemoteWrite, showToast]
+    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings, handleRemoteWrite, showToast]
   );
 
   // Derived real stats (XP, level, streaks, daily completion)
@@ -1079,6 +1156,7 @@ export function PlannerProvider({ children }) {
       plannerPages,
       libraryItems,
       quitHabits,
+      notes,
       settings,
       todayKey,
       hasAnyData,
@@ -1122,6 +1200,10 @@ export function PlannerProvider({ children }) {
       updateQuitHabit,
       deleteQuitHabit,
       logQuitSlip,
+      addNote,
+      updateNote,
+      toggleNotePin,
+      deleteNote,
       loadDemoData,
       resetDemoData,
       clearAllData,
@@ -1129,14 +1211,14 @@ export function PlannerProvider({ children }) {
       importData,
     }),
     [
-      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, settings, todayKey,
+      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, settings, todayKey,
       hasAnyData, hasDemoData, displayName, xp, streaks,
       user, authLoading, dataLoading, isOnline, syncStatus,
       signIn, signOut, updateSettings, addTask, updateTask, toggleTaskComplete,
       deleteTask, addEvent, updateEvent, deleteEvent, addHabit, updateHabit,
       deleteHabit, toggleHabitCompletion, setHabitProgress, pourWater, updateDailyNote,
       savePlannerPage, deletePlannerPage, addLibraryItem, updateLibraryItem, logLibraryProgress, deleteLibraryItem,
-      addQuitHabit, updateQuitHabit, deleteQuitHabit, logQuitSlip, loadDemoData,
+      addQuitHabit, updateQuitHabit, deleteQuitHabit, logQuitSlip, addNote, updateNote, toggleNotePin, deleteNote, loadDemoData,
       resetDemoData, clearAllData, exportData, importData,
     ]
   );
