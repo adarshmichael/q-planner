@@ -32,6 +32,8 @@ export function subscribeUserData(uid, callbacks) {
     notes: { pending: false, fromCache: false },
     goals: { pending: false, fromCache: false },
     focusSessions: { pending: false, fromCache: false },
+    financeEntries: { pending: false, fromCache: false },
+    savingsGoals: { pending: false, fromCache: false },
     settings: { pending: false, fromCache: false },
   };
 
@@ -160,6 +162,26 @@ export function subscribeUserData(uid, callbacks) {
       (snap) => {
         snapshotMeta.focusSessions = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
         callbacks.onFocusSessions?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userCol(uid, 'financeEntries'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.financeEntries = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        callbacks.onFinanceEntries?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userCol(uid, 'savingsGoals'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.savingsGoals = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        callbacks.onSavingsGoals?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         emitSyncMeta();
       },
       (err) => callbacks.onError?.(err)

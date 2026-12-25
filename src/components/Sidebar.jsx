@@ -14,6 +14,7 @@ import {
   Sprout,
   Target,
   Timer,
+  Wallet,
   X,
 } from 'lucide-react';
 import { ProgressRing } from './ProgressRing';
@@ -28,6 +29,7 @@ export const NAV_ITEMS = [
   { id: 'notes', label: 'Notes', shortLabel: 'Notes', icon: NotebookPen },
   { id: 'goals', label: 'Goals', shortLabel: 'Goals', icon: Target },
   { id: 'focus', label: 'Focus', shortLabel: 'Focus', icon: Timer },
+  { id: 'finance', label: 'Finance', shortLabel: 'Finance', icon: Wallet },
   { id: 'yearly', label: 'Yearly Planner', shortLabel: 'Yearly', icon: LayoutGrid },
   { id: 'library', label: 'Library', shortLabel: 'Library', icon: Library },
   { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },

@@ -108,6 +108,27 @@ service cloud.firestore {
           && request.resource.data.durationMin >= 1
           && request.resource.data.durationMin <= 240;
       }
+
+      match /financeEntries/{entryId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.type in ['expense', 'income']
+          && request.resource.data.amount is number
+          && request.resource.data.amount > 0
+          && request.resource.data.amount <= 100000000;
+      }
+
+      match /savingsGoals/{goalId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 120
+          && request.resource.data.targetAmount is number
+          && request.resource.data.targetAmount > 0
+          && request.resource.data.savedAmount is number
+          && request.resource.data.savedAmount >= 0;
+      }
     }
 
     // Deny everything else explicitly

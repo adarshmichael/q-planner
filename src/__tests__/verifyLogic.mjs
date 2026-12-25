@@ -71,6 +71,14 @@ import {
   normalizeFocusConfig,
   normalizeFocusSession,
 } from '../utils/focusUtils.js';
+import {
+  buildEntriesCsv,
+  computeMonthlySummary,
+  formatINR,
+  normalizeFinanceEntry,
+  normalizeSavingsGoal,
+  shiftMonthKey,
+} from '../utils/financeUtils.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -288,6 +296,8 @@ assert.deepEqual(legacy.quitHabits, []);
 assert.deepEqual(legacy.notes, []);
 assert.deepEqual(legacy.goals, []);
 assert.deepEqual(legacy.focusSessions, []);
+assert.deepEqual(legacy.financeEntries, []);
+assert.deepEqual(legacy.savingsGoals, []);
 
 // 13. Phase 7 Library catalog, YouTube validation & weekly page math
 const bk1 = normalizeLibraryItem({ title: 'Atomic Habits', kind: 'book', status: 'reading', currentCount: 96, totalCount: 320, pageLogs: { [today]: 24 } }, 'lib_1');
@@ -438,7 +448,7 @@ assert.equal(filterNotes([n1, n2], { scope: 'all', query: 'calm' })[0].id, 'note
 
 // Export v6 includes sanitized notes and preserves backup round-trip
 const nExport = buildExportPayload({ ...demo, notes: [n1, n2], settings: {} });
-assert.equal(nExport.schemaVersion, 7);
+assert.equal(nExport.schemaVersion, 8);
 const nImported = parseAndValidateImport(JSON.stringify(nExport));
 assert.equal(nImported.notes.length, 2);
 assert.ok(nImported.notes.some((x) => x.title === 'Pinned idea' && x.pinned === true));
@@ -502,7 +512,7 @@ assert.equal(calculateXP([], {}, '2026-12-25').totalXP, 0);
 
 // Export v6 round-trips goals cleanly and stays backward-compatible
 const gExport = buildExportPayload({ ...demo, notes: [n1], goals: [gYearly, gWeekly], settings: {} });
-assert.equal(gExport.schemaVersion, 7);
+assert.equal(gExport.schemaVersion, 8);
 const gImported = parseAndValidateImport(JSON.stringify(gExport));
 assert.equal(gImported.goals.length, 2);
 assert.equal(gImported.notes.length, 1);
@@ -548,12 +558,56 @@ assert.equal(calculateXP([], {}, '2026-12-25').totalXP, 0);
 
 // Export v7 preserves focusSessions cleanly
 const fExport = buildExportPayload({ ...demo, focusSessions: [fs1, fs2, fsBreak], settings: {} });
-assert.equal(fExport.schemaVersion, 7);
+assert.equal(fExport.schemaVersion, 8);
 const fImported = parseAndValidateImport(JSON.stringify(fExport));
 assert.equal(fImported.focusSessions.length, 3);
 
 const fOnly = parseAndValidateImport(JSON.stringify({ focusSessions: [{ title: 'Morning sprint', durationMin: 15, date: '2026-12-25' }] }));
 assert.equal(fOnly.focusSessions.length, 1);
 assert.equal(fOnly.focusSessions[0].durationMin, 15);
+
+// 20. Phase 8 (Module 4): Finance INR, monthly summary, budget remaining, CSV injection defense & backup v8
+assert.equal(formatINR(1250), '₹1,250');
+assert.equal(formatINR(125000), '₹1,25,000');
+assert.equal(formatINR(-450.5), '-₹450.50');
+assert.equal(shiftMonthKey('2026-12', 1), '2027-01');
+assert.equal(shiftMonthKey('2026-01', -1), '2025-12');
+
+const fe1 = normalizeFinanceEntry({ type: 'expense', amount: 1200, category: 'food', date: '2026-12-12', note: 'Team lunch' }, 'fe_1');
+const fe2 = normalizeFinanceEntry({ type: 'expense', amount: 800, category: 'transport', date: '2026-12-18', note: '=SUM(A1:A2)' }, 'fe_2');
+const fe3 = normalizeFinanceEntry({ type: 'income', amount: 5000, category: 'freelance', date: '2026-12-05', note: 'Design work' }, 'fe_3');
+const feOtherMonth = normalizeFinanceEntry({ type: 'expense', amount: 999, category: 'bills', date: '2026-11-20', note: 'Nov bill' }, 'fe_4');
+
+const mSum = computeMonthlySummary([fe1, fe2, fe3, feOtherMonth], '2026-12', 3000);
+assert.equal(mSum.incomeTotal, 5000);
+assert.equal(mSum.expenseTotal, 2000);
+assert.equal(mSum.netBalance, 3000);
+assert.equal(mSum.remainingBudget, 1000);
+assert.equal(mSum.budgetUsedPct, 67);
+assert.equal(mSum.overBudget, false);
+assert.equal(mSum.savingsRatePct, 60);
+assert.equal(mSum.byCategory.length, 2);
+assert.equal(mSum.byCategory[0].id, 'food');
+assert.equal(mSum.byCategory[0].pct, 60);
+
+const mOver = computeMonthlySummary([fe1, fe2], '2026-12', 1500);
+assert.equal(mOver.overBudget, true);
+assert.equal(mOver.remainingBudget, -500);
+
+// CSV escapes quotes and neutralizes leading formula chars (=, +, -, @)
+const csv = buildEntriesCsv([fe1, fe2, fe3]);
+assert.ok(csv.startsWith('Date,Type,Category,Amount (INR),Note'));
+assert.ok(csv.includes("'=SUM(A1:A2)"), 'CSV formula prefix must be neutralized');
+assert.ok(csv.includes('Team lunch'));
+
+const sg1 = normalizeSavingsGoal({ name: 'Emergency fund', targetAmount: 50000, savedAmount: 12000 }, 'sg_1');
+assert.equal(sg1.savedAmount, 12000);
+
+// Export v8 round-trips financeEntries & savingsGoals cleanly
+const finExport = buildExportPayload({ ...demo, financeEntries: [fe1, fe3], savingsGoals: [sg1], settings: {} });
+assert.equal(finExport.schemaVersion, 8);
+const finImported = parseAndValidateImport(JSON.stringify(finExport));
+assert.equal(finImported.financeEntries.length, 2);
+assert.equal(finImported.savingsGoals.length, 1);
 
 console.log('ALL_CHECKS_PASSED');

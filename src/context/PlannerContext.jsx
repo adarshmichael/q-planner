@@ -37,6 +37,7 @@ import { normalizeQuitHabit } from '../utils/quitHabits';
 import { normalizeNote } from '../utils/notesUtils';
 import { normalizeGoal } from '../utils/goalsUtils';
 import { normalizeFocusSession } from '../utils/focusUtils';
+import { normalizeFinanceEntry, normalizeSavingsGoal } from '../utils/financeUtils';
 import { useToast } from './ToastContext';
 
 const PlannerContext = createContext(null);
@@ -63,6 +64,8 @@ export function PlannerProvider({ children }) {
   const [notes, setNotes] = useState(initialLocal.notes || []);
   const [goals, setGoals] = useState(initialLocal.goals || []);
   const [focusSessions, setFocusSessions] = useState(initialLocal.focusSessions || []);
+  const [financeEntries, setFinanceEntries] = useState(initialLocal.financeEntries || []);
+  const [savingsGoals, setSavingsGoals] = useState(initialLocal.savingsGoals || []);
   const [settings, setSettings] = useState(initialLocal.settings);
 
   const [user, setUser] = useState(null);
@@ -77,8 +80,8 @@ export function PlannerProvider({ children }) {
   const todayKey = getTodayKey();
   const userRef = useRef(null);
   userRef.current = user;
-  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings });
-  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings };
+  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings });
+  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings };
 
   // Apply appearance tokens to <html>
   useEffect(() => {
@@ -111,9 +114,9 @@ export function PlannerProvider({ children }) {
   // Mirror state to localStorage when in local mode (not signed into cloud)
   useEffect(() => {
     if (!user) {
-      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings });
+      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings });
     }
-  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings]);
+  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -139,6 +142,8 @@ export function PlannerProvider({ children }) {
           setNotes(local.notes || []);
           setGoals(local.goals || []);
           setFocusSessions(local.focusSessions || []);
+          setFinanceEntries(local.financeEntries || []);
+          setSavingsGoals(local.savingsGoals || []);
           setSettings(local.settings);
           setSyncError(null);
         }
@@ -210,6 +215,14 @@ export function PlannerProvider({ children }) {
       },
       onFocusSessions: (list) => {
         setFocusSessions(list.map((s) => normalizeFocusSession(s, s.id)));
+        markSettled();
+      },
+      onFinanceEntries: (list) => {
+        setFinanceEntries(list.filter((e) => Number(e.amount) > 0).map((e) => normalizeFinanceEntry(e, e.id)));
+        markSettled();
+      },
+      onSavingsGoals: (list) => {
+        setSavingsGoals(list.map((g) => normalizeSavingsGoal(g, g.id)));
         markSettled();
       },
       onSettings: (remote) => {
@@ -1245,12 +1258,129 @@ export function PlannerProvider({ children }) {
     [handleRemoteWrite, showToast]
   );
 
+  // Finance CRUD (users/{uid}/financeEntries & users/{uid}/savingsGoals) — private manual log in INR
+  const addFinanceEntry = useCallback(
+    (input = {}) => {
+      const nowIso = new Date().toISOString();
+      const id = makeId('fin');
+      const entry = normalizeFinanceEntry(
+        { ...input, id, createdAt: nowIso, updatedAt: nowIso },
+        id
+      );
+      if (entry.amount <= 0) return null;
+      stateRef.current.financeEntries = [entry, ...stateRef.current.financeEntries];
+      setFinanceEntries((prev) => [entry, ...prev]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'financeEntries', entry.id, entry));
+      return entry;
+    },
+    [handleRemoteWrite]
+  );
+
+  const updateFinanceEntry = useCallback(
+    (id, patch) => {
+      const target = stateRef.current.financeEntries.find((e) => e.id === id);
+      if (!target) return null;
+      const updated = normalizeFinanceEntry(
+        { ...target, ...patch, id, updatedAt: new Date().toISOString() },
+        id
+      );
+      if (updated.amount <= 0) return null;
+      stateRef.current.financeEntries = stateRef.current.financeEntries.map((e) => (e.id === id ? updated : e));
+      setFinanceEntries((prev) => prev.map((e) => (e.id === id ? updated : e)));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'financeEntries', id, updated));
+      return updated;
+    },
+    [handleRemoteWrite]
+  );
+
+  const deleteFinanceEntry = useCallback(
+    (id) => {
+      const removed = stateRef.current.financeEntries.find((e) => e.id === id);
+      if (!removed) return;
+      stateRef.current.financeEntries = stateRef.current.financeEntries.filter((e) => e.id !== id);
+      setFinanceEntries((prev) => prev.filter((e) => e.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'financeEntries', id));
+      showToast('Entry deleted', {
+        actionLabel: 'Undo',
+        onAction: () => {
+          stateRef.current.financeEntries = [removed, ...stateRef.current.financeEntries];
+          setFinanceEntries((prev) => [removed, ...prev]);
+          handleRemoteWrite((uid) => remotePutDoc(uid, 'financeEntries', removed.id, removed));
+        },
+      });
+    },
+    [handleRemoteWrite, showToast]
+  );
+
+  const addSavingsGoal = useCallback(
+    (input = {}) => {
+      const nowIso = new Date().toISOString();
+      const id = makeId('sav');
+      const goal = normalizeSavingsGoal(
+        { ...input, id, createdAt: nowIso, updatedAt: nowIso },
+        id
+      );
+      stateRef.current.savingsGoals = [goal, ...stateRef.current.savingsGoals];
+      setSavingsGoals((prev) => [goal, ...prev]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'savingsGoals', goal.id, goal));
+      return goal;
+    },
+    [handleRemoteWrite]
+  );
+
+  const updateSavingsGoal = useCallback(
+    (id, patch) => {
+      const target = stateRef.current.savingsGoals.find((g) => g.id === id);
+      if (!target) return null;
+      const updated = normalizeSavingsGoal(
+        { ...target, ...patch, id, updatedAt: new Date().toISOString() },
+        id
+      );
+      stateRef.current.savingsGoals = stateRef.current.savingsGoals.map((g) => (g.id === id ? updated : g));
+      setSavingsGoals((prev) => prev.map((g) => (g.id === id ? updated : g)));
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'savingsGoals', id, updated));
+      return updated;
+    },
+    [handleRemoteWrite]
+  );
+
+  const contributeSavingsGoal = useCallback(
+    (id, delta) => {
+      const target = stateRef.current.savingsGoals.find((g) => g.id === id);
+      if (!target) return;
+      const amount = Number(delta) || 0;
+      if (amount === 0) return;
+      const nextSaved = Math.max(0, Math.round((target.savedAmount + amount) * 100) / 100);
+      updateSavingsGoal(id, { savedAmount: nextSaved });
+    },
+    [updateSavingsGoal]
+  );
+
+  const deleteSavingsGoal = useCallback(
+    (id) => {
+      const removed = stateRef.current.savingsGoals.find((g) => g.id === id);
+      if (!removed) return;
+      stateRef.current.savingsGoals = stateRef.current.savingsGoals.filter((g) => g.id !== id);
+      setSavingsGoals((prev) => prev.filter((g) => g.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'savingsGoals', id));
+      showToast('Savings goal removed', {
+        actionLabel: 'Undo',
+        onAction: () => {
+          stateRef.current.savingsGoals = [removed, ...stateRef.current.savingsGoals];
+          setSavingsGoals((prev) => [removed, ...prev]);
+          handleRemoteWrite((uid) => remotePutDoc(uid, 'savingsGoals', removed.id, removed));
+        },
+      });
+    },
+    [handleRemoteWrite, showToast]
+  );
+
   // JSON Export / Import
   const exportData = useCallback(() => {
-    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings });
+    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings });
     downloadJsonFile(payload, `q-planner-backup-${todayKey}.json`);
     showToast('Backup exported as JSON', { tone: 'success' });
-  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings, todayKey, showToast]);
+  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings, todayKey, showToast]);
 
   const importData = useCallback(
     async (jsonText) => {
@@ -1262,6 +1392,8 @@ export function PlannerProvider({ children }) {
       const nextNotes = parsed.notes || [];
       const nextGoals = parsed.goals || [];
       const nextFocus = parsed.focusSessions || [];
+      const nextFinance = parsed.financeEntries || [];
+      const nextSavings = parsed.savingsGoals || [];
       setTasks(parsed.tasks);
       setEvents(parsed.events);
       setHabits(parsed.habits);
@@ -1273,6 +1405,8 @@ export function PlannerProvider({ children }) {
       setNotes(nextNotes);
       setGoals(nextGoals);
       setFocusSessions(nextFocus);
+      setFinanceEntries(nextFinance);
+      setSavingsGoals(nextSavings);
       setSettings(nextSettings);
 
       const ops = [
@@ -1287,6 +1421,8 @@ export function PlannerProvider({ children }) {
         ...notes.map((n) => ({ type: 'delete', col: 'notes', id: n.id })),
         ...goals.map((g) => ({ type: 'delete', col: 'goals', id: g.id })),
         ...focusSessions.map((s) => ({ type: 'delete', col: 'focusSessions', id: s.id })),
+        ...financeEntries.map((f) => ({ type: 'delete', col: 'financeEntries', id: f.id })),
+        ...savingsGoals.map((sg) => ({ type: 'delete', col: 'savingsGoals', id: sg.id })),
         ...parsed.tasks.map((t) => ({ type: 'set', col: 'tasks', id: t.id, data: t })),
         ...parsed.events.map((e) => ({ type: 'set', col: 'events', id: e.id, data: e })),
         ...parsed.habits.map((h) => ({ type: 'set', col: 'habits', id: h.id, data: h })),
@@ -1313,16 +1449,18 @@ export function PlannerProvider({ children }) {
         ...nextNotes.map((n) => ({ type: 'set', col: 'notes', id: n.id, data: n })),
         ...nextGoals.map((g) => ({ type: 'set', col: 'goals', id: g.id, data: g })),
         ...nextFocus.map((s) => ({ type: 'set', col: 'focusSessions', id: s.id, data: s })),
+        ...nextFinance.map((f) => ({ type: 'set', col: 'financeEntries', id: f.id, data: f })),
+        ...nextSavings.map((sg) => ({ type: 'set', col: 'savingsGoals', id: sg.id, data: sg })),
         { type: 'set', col: 'meta', id: 'settings', data: nextSettings },
       ];
       await handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
       showToast(
-        `Imported ${parsed.tasks.length} tasks, ${parsed.events.length} events, ${parsed.habits.length} habits, ${nextNotes.length} notes, ${nextGoals.length} goals, ${nextFocus.length} focus sessions`,
+        `Backup imported (${parsed.tasks.length} tasks, ${nextFinance.length} finance entries, ${nextSavings.length} savings goals)`,
         { tone: 'success' }
       );
       return EMPTY_STATE;
     },
-    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings, handleRemoteWrite, showToast]
+    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings, handleRemoteWrite, showToast]
   );
 
   // Derived real stats (XP, level, streaks, daily completion)
@@ -1358,6 +1496,8 @@ export function PlannerProvider({ children }) {
       notes,
       goals,
       focusSessions,
+      financeEntries,
+      savingsGoals,
       settings,
       todayKey,
       hasAnyData,
@@ -1415,6 +1555,13 @@ export function PlannerProvider({ children }) {
       deleteGoal,
       addFocusSession,
       deleteFocusSession,
+      addFinanceEntry,
+      updateFinanceEntry,
+      deleteFinanceEntry,
+      addSavingsGoal,
+      updateSavingsGoal,
+      contributeSavingsGoal,
+      deleteSavingsGoal,
       loadDemoData,
       resetDemoData,
       clearAllData,
@@ -1422,7 +1569,7 @@ export function PlannerProvider({ children }) {
       importData,
     }),
     [
-      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings, todayKey,
+      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings, todayKey,
       hasAnyData, hasDemoData, displayName, xp, streaks,
       user, authLoading, dataLoading, isOnline, syncStatus,
       signIn, signOut, updateSettings, addTask, updateTask, toggleTaskComplete,
@@ -1431,7 +1578,8 @@ export function PlannerProvider({ children }) {
       savePlannerPage, deletePlannerPage, addLibraryItem, updateLibraryItem, logLibraryProgress, deleteLibraryItem,
       addQuitHabit, updateQuitHabit, deleteQuitHabit, logQuitSlip, addNote, updateNote, toggleNotePin, deleteNote,
       addGoal, updateGoal, toggleGoalMilestone, addGoalMilestone, deleteGoalMilestone, setGoalProgress, toggleGoalComplete, deleteGoal,
-      addFocusSession, deleteFocusSession, loadDemoData,
+      addFocusSession, deleteFocusSession, addFinanceEntry, updateFinanceEntry, deleteFinanceEntry,
+      addSavingsGoal, updateSavingsGoal, contributeSavingsGoal, deleteSavingsGoal, loadDemoData,
       resetDemoData, clearAllData, exportData, importData,
     ]
   );
