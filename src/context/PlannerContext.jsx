@@ -36,6 +36,7 @@ import { normalizeLibraryItem } from '../utils/libraryCatalog';
 import { normalizeQuitHabit } from '../utils/quitHabits';
 import { normalizeNote } from '../utils/notesUtils';
 import { normalizeGoal } from '../utils/goalsUtils';
+import { normalizeFocusSession } from '../utils/focusUtils';
 import { useToast } from './ToastContext';
 
 const PlannerContext = createContext(null);
@@ -61,6 +62,7 @@ export function PlannerProvider({ children }) {
   const [quitHabits, setQuitHabits] = useState(initialLocal.quitHabits || []);
   const [notes, setNotes] = useState(initialLocal.notes || []);
   const [goals, setGoals] = useState(initialLocal.goals || []);
+  const [focusSessions, setFocusSessions] = useState(initialLocal.focusSessions || []);
   const [settings, setSettings] = useState(initialLocal.settings);
 
   const [user, setUser] = useState(null);
@@ -75,8 +77,8 @@ export function PlannerProvider({ children }) {
   const todayKey = getTodayKey();
   const userRef = useRef(null);
   userRef.current = user;
-  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings });
-  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings };
+  const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings });
+  stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings };
 
   // Apply appearance tokens to <html>
   useEffect(() => {
@@ -109,9 +111,9 @@ export function PlannerProvider({ children }) {
   // Mirror state to localStorage when in local mode (not signed into cloud)
   useEffect(() => {
     if (!user) {
-      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings });
+      saveLocalState({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings });
     }
-  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings]);
+  }, [user, tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -136,6 +138,7 @@ export function PlannerProvider({ children }) {
           setQuitHabits(local.quitHabits || []);
           setNotes(local.notes || []);
           setGoals(local.goals || []);
+          setFocusSessions(local.focusSessions || []);
           setSettings(local.settings);
           setSyncError(null);
         }
@@ -203,6 +206,10 @@ export function PlannerProvider({ children }) {
       },
       onGoals: (list) => {
         setGoals(list.map((g) => normalizeGoal(g, g.id)));
+        markSettled();
+      },
+      onFocusSessions: (list) => {
+        setFocusSessions(list.map((s) => normalizeFocusSession(s, s.id)));
         markSettled();
       },
       onSettings: (remote) => {
@@ -1197,12 +1204,53 @@ export function PlannerProvider({ children }) {
     [handleRemoteWrite, showToast]
   );
 
+  // Focus Sessions CRUD (users/{uid}/focusSessions/{sessionId}) — separate from task/habit XP
+  const addFocusSession = useCallback(
+    (input = {}) => {
+      const nowIso = new Date().toISOString();
+      const id = makeId('focus');
+      const session = normalizeFocusSession(
+        {
+          ...input,
+          id,
+          date: input.date || todayKey,
+          completedAt: input.completedAt || nowIso,
+        },
+        id
+      );
+      stateRef.current.focusSessions = [session, ...stateRef.current.focusSessions];
+      setFocusSessions((prev) => [session, ...prev]);
+      handleRemoteWrite((uid) => remotePutDoc(uid, 'focusSessions', session.id, session));
+      return session;
+    },
+    [todayKey, handleRemoteWrite]
+  );
+
+  const deleteFocusSession = useCallback(
+    (id) => {
+      const removed = stateRef.current.focusSessions.find((s) => s.id === id);
+      if (!removed) return;
+      stateRef.current.focusSessions = stateRef.current.focusSessions.filter((s) => s.id !== id);
+      setFocusSessions((prev) => prev.filter((s) => s.id !== id));
+      handleRemoteWrite((uid) => remoteDeleteDoc(uid, 'focusSessions', id));
+      showToast('Session removed', {
+        actionLabel: 'Undo',
+        onAction: () => {
+          stateRef.current.focusSessions = [removed, ...stateRef.current.focusSessions];
+          setFocusSessions((prev) => [removed, ...prev]);
+          handleRemoteWrite((uid) => remotePutDoc(uid, 'focusSessions', removed.id, removed));
+        },
+      });
+    },
+    [handleRemoteWrite, showToast]
+  );
+
   // JSON Export / Import
   const exportData = useCallback(() => {
-    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings });
+    const payload = buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings });
     downloadJsonFile(payload, `q-planner-backup-${todayKey}.json`);
     showToast('Backup exported as JSON', { tone: 'success' });
-  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings, todayKey, showToast]);
+  }, [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings, todayKey, showToast]);
 
   const importData = useCallback(
     async (jsonText) => {
@@ -1213,6 +1261,7 @@ export function PlannerProvider({ children }) {
       const nextQuit = parsed.quitHabits || [];
       const nextNotes = parsed.notes || [];
       const nextGoals = parsed.goals || [];
+      const nextFocus = parsed.focusSessions || [];
       setTasks(parsed.tasks);
       setEvents(parsed.events);
       setHabits(parsed.habits);
@@ -1223,6 +1272,7 @@ export function PlannerProvider({ children }) {
       setQuitHabits(nextQuit);
       setNotes(nextNotes);
       setGoals(nextGoals);
+      setFocusSessions(nextFocus);
       setSettings(nextSettings);
 
       const ops = [
@@ -1236,6 +1286,7 @@ export function PlannerProvider({ children }) {
         ...quitHabits.map((q) => ({ type: 'delete', col: 'quitHabits', id: q.id })),
         ...notes.map((n) => ({ type: 'delete', col: 'notes', id: n.id })),
         ...goals.map((g) => ({ type: 'delete', col: 'goals', id: g.id })),
+        ...focusSessions.map((s) => ({ type: 'delete', col: 'focusSessions', id: s.id })),
         ...parsed.tasks.map((t) => ({ type: 'set', col: 'tasks', id: t.id, data: t })),
         ...parsed.events.map((e) => ({ type: 'set', col: 'events', id: e.id, data: e })),
         ...parsed.habits.map((h) => ({ type: 'set', col: 'habits', id: h.id, data: h })),
@@ -1261,16 +1312,17 @@ export function PlannerProvider({ children }) {
         ...nextQuit.map((q) => ({ type: 'set', col: 'quitHabits', id: q.id, data: q })),
         ...nextNotes.map((n) => ({ type: 'set', col: 'notes', id: n.id, data: n })),
         ...nextGoals.map((g) => ({ type: 'set', col: 'goals', id: g.id, data: g })),
+        ...nextFocus.map((s) => ({ type: 'set', col: 'focusSessions', id: s.id, data: s })),
         { type: 'set', col: 'meta', id: 'settings', data: nextSettings },
       ];
       await handleRemoteWrite((uid) => remoteBatchWrite(uid, ops));
       showToast(
-        `Imported ${parsed.tasks.length} tasks, ${parsed.events.length} events, ${parsed.habits.length} habits, ${nextNotes.length} notes, ${nextGoals.length} goals`,
+        `Imported ${parsed.tasks.length} tasks, ${parsed.events.length} events, ${parsed.habits.length} habits, ${nextNotes.length} notes, ${nextGoals.length} goals, ${nextFocus.length} focus sessions`,
         { tone: 'success' }
       );
       return EMPTY_STATE;
     },
-    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings, handleRemoteWrite, showToast]
+    [tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings, handleRemoteWrite, showToast]
   );
 
   // Derived real stats (XP, level, streaks, daily completion)
@@ -1305,6 +1357,7 @@ export function PlannerProvider({ children }) {
       quitHabits,
       notes,
       goals,
+      focusSessions,
       settings,
       todayKey,
       hasAnyData,
@@ -1360,6 +1413,8 @@ export function PlannerProvider({ children }) {
       setGoalProgress,
       toggleGoalComplete,
       deleteGoal,
+      addFocusSession,
+      deleteFocusSession,
       loadDemoData,
       resetDemoData,
       clearAllData,
@@ -1367,7 +1422,7 @@ export function PlannerProvider({ children }) {
       importData,
     }),
     [
-      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, settings, todayKey,
+      tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, settings, todayKey,
       hasAnyData, hasDemoData, displayName, xp, streaks,
       user, authLoading, dataLoading, isOnline, syncStatus,
       signIn, signOut, updateSettings, addTask, updateTask, toggleTaskComplete,
@@ -1375,7 +1430,8 @@ export function PlannerProvider({ children }) {
       deleteHabit, toggleHabitCompletion, setHabitProgress, pourWater, updateDailyNote,
       savePlannerPage, deletePlannerPage, addLibraryItem, updateLibraryItem, logLibraryProgress, deleteLibraryItem,
       addQuitHabit, updateQuitHabit, deleteQuitHabit, logQuitSlip, addNote, updateNote, toggleNotePin, deleteNote,
-      addGoal, updateGoal, toggleGoalMilestone, addGoalMilestone, deleteGoalMilestone, setGoalProgress, toggleGoalComplete, deleteGoal, loadDemoData,
+      addGoal, updateGoal, toggleGoalMilestone, addGoalMilestone, deleteGoalMilestone, setGoalProgress, toggleGoalComplete, deleteGoal,
+      addFocusSession, deleteFocusSession, loadDemoData,
       resetDemoData, clearAllData, exportData, importData,
     ]
   );

@@ -3,6 +3,7 @@ import { normalizeLibraryItem } from '../utils/libraryCatalog.js';
 import { normalizeQuitHabit } from '../utils/quitHabits.js';
 import { normalizeNote } from '../utils/notesUtils.js';
 import { normalizeGoal } from '../utils/goalsUtils.js';
+import { normalizeFocusSession } from '../utils/focusUtils.js';
 
 // Local storage persistence & validated JSON import/export
 const STORAGE_KEY = 'q_planner_state_v1';
@@ -30,6 +31,7 @@ export const EMPTY_STATE = {
   quitHabits: [],
   notes: [],
   goals: [],
+  focusSessions: [],
   settings: DEFAULT_SETTINGS,
 };
 
@@ -49,6 +51,7 @@ export function loadLocalState() {
       quitHabits: Array.isArray(parsed.quitHabits) ? parsed.quitHabits : [],
       notes: Array.isArray(parsed.notes) ? parsed.notes : [],
       goals: Array.isArray(parsed.goals) ? parsed.goals : [],
+      focusSessions: Array.isArray(parsed.focusSessions) ? parsed.focusSessions : [],
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
     };
   } catch {
@@ -64,10 +67,10 @@ export function saveLocalState(state) {
   }
 }
 
-export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages = {}, libraryItems = [], quitHabits = [], notes = [], goals = [], settings }) {
+export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNotes, plannerPages = {}, libraryItems = [], quitHabits = [], notes = [], goals = [], focusSessions = [], settings }) {
   return {
     app: 'Q Planner',
-    schemaVersion: 6,
+    schemaVersion: 7,
     exportedAt: new Date().toISOString(),
     data: {
       tasks,
@@ -80,6 +83,7 @@ export function buildExportPayload({ tasks, events, habits, habitLogs, dailyNote
       quitHabits,
       notes,
       goals,
+      focusSessions,
       settings,
     },
   };
@@ -119,9 +123,10 @@ export function parseAndValidateImport(jsonText) {
   const habits = Array.isArray(root.habits) ? root.habits : null;
   const notes = Array.isArray(root.notes) ? root.notes : null;
   const goals = Array.isArray(root.goals) ? root.goals : null;
+  const focusSessions = Array.isArray(root.focusSessions) ? root.focusSessions : null;
 
-  if (!tasks && !events && !habits && !notes && !goals) {
-    throw new Error('No Q Planner tasks, events, habits, notes, or goals were found in this file.');
+  if (!tasks && !events && !habits && !notes && !goals && !focusSessions) {
+    throw new Error('No Q Planner tasks, events, habits, notes, goals, or focus sessions were found in this file.');
   }
 
   const cleanTasks = (tasks || [])
@@ -171,6 +176,11 @@ export function parseAndValidateImport(jsonText) {
         .filter((g) => g && typeof g.title === 'string' && g.title.trim())
         .map((g) => normalizeGoal(g, `goal_${crypto.randomUUID()}`))
     : [];
+  const cleanFocusSessions = Array.isArray(root.focusSessions)
+    ? root.focusSessions
+        .filter((s) => s && typeof s === 'object')
+        .map((s) => normalizeFocusSession(s, `focus_${crypto.randomUUID()}`))
+    : [];
 
   return {
     tasks: cleanTasks,
@@ -183,6 +193,7 @@ export function parseAndValidateImport(jsonText) {
     quitHabits: cleanQuitHabits,
     notes: cleanNotes,
     goals: cleanGoals,
+    focusSessions: cleanFocusSessions,
     settings: cleanSettings,
   };
 }

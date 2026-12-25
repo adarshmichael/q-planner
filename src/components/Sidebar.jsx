@@ -13,6 +13,7 @@ import {
   Settings,
   Sprout,
   Target,
+  Timer,
   X,
 } from 'lucide-react';
 import { ProgressRing } from './ProgressRing';
@@ -26,6 +27,7 @@ export const NAV_ITEMS = [
   { id: 'habits', label: 'Habits', shortLabel: 'Habits', icon: Sprout },
   { id: 'notes', label: 'Notes', shortLabel: 'Notes', icon: NotebookPen },
   { id: 'goals', label: 'Goals', shortLabel: 'Goals', icon: Target },
+  { id: 'focus', label: 'Focus', shortLabel: 'Focus', icon: Timer },
   { id: 'yearly', label: 'Yearly Planner', shortLabel: 'Yearly', icon: LayoutGrid },
   { id: 'library', label: 'Library', shortLabel: 'Library', icon: Library },
   { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },

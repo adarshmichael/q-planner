@@ -62,6 +62,15 @@ import {
   getGoalDateMeta,
   normalizeGoal,
 } from '../utils/goalsUtils.js';
+import {
+  computeFocusStats,
+  formatDurationLabel,
+  formatTimerClock,
+  getModeDurationMin,
+  getNextFocusMode,
+  normalizeFocusConfig,
+  normalizeFocusSession,
+} from '../utils/focusUtils.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -278,6 +287,7 @@ assert.deepEqual(legacy.libraryItems, []);
 assert.deepEqual(legacy.quitHabits, []);
 assert.deepEqual(legacy.notes, []);
 assert.deepEqual(legacy.goals, []);
+assert.deepEqual(legacy.focusSessions, []);
 
 // 13. Phase 7 Library catalog, YouTube validation & weekly page math
 const bk1 = normalizeLibraryItem({ title: 'Atomic Habits', kind: 'book', status: 'reading', currentCount: 96, totalCount: 320, pageLogs: { [today]: 24 } }, 'lib_1');
@@ -428,7 +438,7 @@ assert.equal(filterNotes([n1, n2], { scope: 'all', query: 'calm' })[0].id, 'note
 
 // Export v6 includes sanitized notes and preserves backup round-trip
 const nExport = buildExportPayload({ ...demo, notes: [n1, n2], settings: {} });
-assert.equal(nExport.schemaVersion, 6);
+assert.equal(nExport.schemaVersion, 7);
 const nImported = parseAndValidateImport(JSON.stringify(nExport));
 assert.equal(nImported.notes.length, 2);
 assert.ok(nImported.notes.some((x) => x.title === 'Pinned idea' && x.pinned === true));
@@ -492,7 +502,7 @@ assert.equal(calculateXP([], {}, '2026-12-25').totalXP, 0);
 
 // Export v6 round-trips goals cleanly and stays backward-compatible
 const gExport = buildExportPayload({ ...demo, notes: [n1], goals: [gYearly, gWeekly], settings: {} });
-assert.equal(gExport.schemaVersion, 6);
+assert.equal(gExport.schemaVersion, 7);
 const gImported = parseAndValidateImport(JSON.stringify(gExport));
 assert.equal(gImported.goals.length, 2);
 assert.equal(gImported.notes.length, 1);
@@ -500,5 +510,50 @@ assert.equal(gImported.notes.length, 1);
 const gOnly = parseAndValidateImport(JSON.stringify({ goals: [{ title: 'Solo goal', scope: 'weekly', manualProgress: 40, progressMode: 'manual' }] }));
 assert.equal(gOnly.goals.length, 1);
 assert.equal(computeGoalProgress(gOnly.goals[0]), 40);
+
+// 19. Phase 8 (Module 3): Focus timer helpers, cycle math, stats & backup v7
+assert.equal(formatTimerClock(1500), '25:00');
+assert.equal(formatTimerClock(65), '01:05');
+assert.equal(formatDurationLabel(45), '45m');
+assert.equal(formatDurationLabel(60), '1h');
+assert.equal(formatDurationLabel(125), '2h 5m');
+
+const fCfg = normalizeFocusConfig({ focusMin: 300, shortBreakMin: 0, longBreakMin: 20, sessionsBeforeLong: 3 });
+assert.equal(fCfg.focusMin, 180); // clamped
+assert.equal(fCfg.shortBreakMin, 1); // clamped
+assert.equal(getModeDurationMin('longBreak', fCfg), 20);
+
+assert.equal(getNextFocusMode('focus', 1, 4), 'shortBreak');
+assert.equal(getNextFocusMode('focus', 4, 4), 'longBreak');
+assert.equal(getNextFocusMode('shortBreak', 1, 4), 'focus');
+assert.equal(getNextFocusMode('longBreak', 4, 4), 'focus');
+
+const fs1 = normalizeFocusSession({ title: '  ', mode: 'focus', durationMin: 25, date: '2026-12-25', completedAt: '2026-12-25T10:00:00.000Z' }, 'fs_1');
+const fs2 = normalizeFocusSession({ title: 'Deep study', mode: 'focus', durationMin: 50, date: '2026-12-24', completedAt: '2026-12-24T10:00:00.000Z' }, 'fs_2');
+const fsBreak = normalizeFocusSession({ mode: 'shortBreak', durationMin: 5, date: '2026-12-25', completedAt: '2026-12-25T10:30:00.000Z' }, 'fs_3');
+assert.equal(fs1.title, 'Focus session');
+assert.equal(fsBreak.title, 'Short break');
+
+const fStats = computeFocusStats([fs1, fs2, fsBreak], '2026-12-25');
+assert.equal(fStats.todayMinutes, 25); // excludes breaks
+assert.equal(fStats.todaySessions, 1);
+assert.equal(fStats.weekMinutes, 75);
+assert.equal(fStats.totalSessions, 2);
+assert.equal(fStats.avgMinutes, 38);
+assert.equal(fStats.currentStreak, 2);
+assert.equal(fStats.dailySeries.length, 7);
+
+// Focus sessions never alter task/habit XP
+assert.equal(calculateXP([], {}, '2026-12-25').totalXP, 0);
+
+// Export v7 preserves focusSessions cleanly
+const fExport = buildExportPayload({ ...demo, focusSessions: [fs1, fs2, fsBreak], settings: {} });
+assert.equal(fExport.schemaVersion, 7);
+const fImported = parseAndValidateImport(JSON.stringify(fExport));
+assert.equal(fImported.focusSessions.length, 3);
+
+const fOnly = parseAndValidateImport(JSON.stringify({ focusSessions: [{ title: 'Morning sprint', durationMin: 15, date: '2026-12-25' }] }));
+assert.equal(fOnly.focusSessions.length, 1);
+assert.equal(fOnly.focusSessions[0].durationMin, 15);
 
 console.log('ALL_CHECKS_PASSED');

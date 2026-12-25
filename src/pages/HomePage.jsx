@@ -10,6 +10,7 @@ import {
   LayoutList,
   Moon,
   PencilLine,
+  Play,
   Plus,
   Sparkles,
   Sprout,
@@ -500,6 +501,14 @@ export function HomePage({ onNavigate, onOpenQuickAdd, onEditItem }) {
               >
                 <PencilLine size={15} />
                 Write
+              </button>
+              <button
+                type="button"
+                className="hero-quick-chip"
+                onClick={() => onNavigate('focus')}
+              >
+                <Play size={14} />
+                Focus
               </button>
               <button
                 type="button"

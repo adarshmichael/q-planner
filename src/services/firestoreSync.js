@@ -31,6 +31,7 @@ export function subscribeUserData(uid, callbacks) {
     quitHabits: { pending: false, fromCache: false },
     notes: { pending: false, fromCache: false },
     goals: { pending: false, fromCache: false },
+    focusSessions: { pending: false, fromCache: false },
     settings: { pending: false, fromCache: false },
   };
 
@@ -149,6 +150,16 @@ export function subscribeUserData(uid, callbacks) {
       (snap) => {
         snapshotMeta.goals = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
         callbacks.onGoals?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        emitSyncMeta();
+      },
+      (err) => callbacks.onError?.(err)
+    ),
+    onSnapshot(
+      userCol(uid, 'focusSessions'),
+      { includeMetadataChanges: true },
+      (snap) => {
+        snapshotMeta.focusSessions = { pending: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache };
+        callbacks.onFocusSessions?.(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         emitSyncMeta();
       },
       (err) => callbacks.onError?.(err)
