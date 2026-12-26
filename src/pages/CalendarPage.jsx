@@ -779,6 +779,7 @@ export function CalendarPage({ initialView = 'week', initialDate, onOpenQuickAdd
                           fontSize: 13.5,
                           color: 'var(--text)',
                           lineHeight: 1.35,
+                          overflowWrap: 'anywhere',
                         }}
                       >
                         {t.title}

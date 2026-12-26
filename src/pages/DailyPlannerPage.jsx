@@ -312,6 +312,8 @@ export function DailyPlannerPage({ initialDate, onOpenQuickAdd, onEditItem }) {
                             color: cat.ink,
                             fontSize: 13,
                             fontWeight: 500,
+                            overflowWrap: 'anywhere',
+                            minWidth: 0,
                           }}
                         >
                           {ev.title}{' '}
@@ -337,6 +339,8 @@ export function DailyPlannerPage({ initialDate, onOpenQuickAdd, onEditItem }) {
                             borderLeft: `3px dashed ${cat.dot}`,
                             color: cat.ink,
                             fontSize: 13,
+                            overflowWrap: 'anywhere',
+                            minWidth: 0,
                             textDecoration: t.completed ? 'line-through' : 'none',
                             opacity: t.completed ? 0.65 : 1,
                           }}
@@ -626,16 +630,16 @@ export function DailyPlannerPage({ initialDate, onOpenQuickAdd, onEditItem }) {
                       {isExpanded && (
                         <div className="planner-subtasks-panel">
                           {t.notes && (
-                            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 8 }}>{t.notes}</p>
+                            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 8, overflowWrap: 'anywhere' }}>{t.notes}</p>
                           )}
                           {subs.map((st) => (
-                            <div key={st.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0' }}>
+                            <div key={st.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0', minWidth: 0 }}>
                               <input
                                 type="checkbox"
                                 checked={st.done}
                                 onChange={() => handleToggleSubtask(t, st.id)}
                               />
-                              <span style={{ flex: 1, fontSize: 13, textDecoration: st.done ? 'line-through' : 'none', color: st.done ? 'var(--text-muted)' : 'var(--text)' }}>
+                              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontSize: 13, textDecoration: st.done ? 'line-through' : 'none', color: st.done ? 'var(--text-muted)' : 'var(--text)' }}>
                                 {st.title}
                               </span>
                               <button
@@ -702,7 +706,7 @@ export function DailyPlannerPage({ initialDate, onOpenQuickAdd, onEditItem }) {
                 {currentWater} / {waterGoal} glasses
               </span>
             </div>
-            <div className="water-grid" style={{ gridTemplateColumns: `repeat(${Math.min(waterGoal, 8)}, 1fr)` }}>
+            <div className="water-grid" style={{ gridTemplateColumns: `repeat(${Math.min(waterGoal, 8)}, minmax(0, 1fr))` }}>
               {Array.from({ length: waterGoal }, (_, idx) => {
                 const filled = idx < currentWater;
                 return (

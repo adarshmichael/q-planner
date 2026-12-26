@@ -117,14 +117,22 @@ export function HomePage({ onNavigate, onOpenQuickAdd, onEditItem }) {
   }, [settings.reducedMotion]);
 
   useEffect(() => {
+    if (!sceneOpen) return undefined;
     const onOutside = (e) => {
       if (sceneMenuRef.current && !sceneMenuRef.current.contains(e.target)) {
         setSceneOpen(false);
       }
     };
-    document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
-  }, []);
+    const onKey = (e) => {
+      if (e.key === 'Escape') setSceneOpen(false);
+    };
+    document.addEventListener('pointerdown', onOutside);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onOutside);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [sceneOpen]);
 
   const activeScene = resolveActiveScene(settings.bannerScene, now);
   const isNight = activeScene === 'night';
@@ -386,17 +394,19 @@ export function HomePage({ onNavigate, onOpenQuickAdd, onEditItem }) {
         }}
         onPointerLeave={() => setParallax({ x: 0, y: 0 })}
       >
-        <HeroBannerArt
-          scene={activeScene}
-          parallax={parallax}
-          animate={!settings.reducedMotion}
-        />
-        {(activeScene === 'morning' || activeScene === 'afternoon' || activeScene === 'night') && (
-          <FloatingPetals
-            enabled={settings.showPetals !== false && !settings.reducedMotion}
-            isNight={isNight}
+        <div className="hero-art-clip" aria-hidden="true">
+          <HeroBannerArt
+            scene={activeScene}
+            parallax={parallax}
+            animate={!settings.reducedMotion}
           />
-        )}
+          {(activeScene === 'morning' || activeScene === 'afternoon' || activeScene === 'night') && (
+            <FloatingPetals
+              enabled={settings.showPetals !== false && !settings.reducedMotion}
+              isNight={isNight}
+            />
+          )}
+        </div>
 
         <div className="hero-top-row">
           <div className="hero-greeting-block">

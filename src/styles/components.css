@@ -7,6 +7,7 @@
   border-radius: var(--radius-card);
   padding: var(--space-card);
   box-shadow: var(--shadow-card);
+  min-width: 0;
 }
 
 .card-lg {
@@ -641,7 +642,7 @@
 @media (max-width: 900px) {
   .grid-2,
   .grid-3 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
