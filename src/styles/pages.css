@@ -162,7 +162,7 @@
   align-items: center;
   gap: 6px;
   width: 100%;
-  max-width: 720px;
+  max-width: 900px;
   background: rgba(255, 251, 252, 0.94);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -174,7 +174,7 @@
 
 .hero-quick-input {
   flex: 1;
-  min-width: 0;
+  min-width: 180px;
   background: transparent;
   border: none;
   font-size: 14.5px;
@@ -220,6 +220,11 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  scrollbar-width: none;
+}
+
+.hero-quick-links::-webkit-scrollbar {
+  display: none;
 }
 
 .hero-quick-chip {
@@ -252,6 +257,30 @@
   box-shadow: var(--shadow-card);
 }
 
+@media (max-width: 980px) {
+  .hero-quick-bar {
+    flex-wrap: wrap;
+    border-radius: 24px;
+    padding: 8px 10px 8px 16px;
+    row-gap: 8px;
+  }
+  .hero-quick-input {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  .hero-quick-divider {
+    display: none;
+  }
+  .hero-quick-links {
+    width: 100%;
+    justify-content: center;
+    overflow-x: auto;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+    gap: 4px;
+  }
+}
+
 @media (max-width: 720px) {
   .home-hero {
     padding: 20px 18px 18px;
@@ -260,12 +289,19 @@
   .hero-top-row {
     flex-direction: column;
   }
-  .hero-quick-divider,
-  .hero-quick-links {
-    display: none;
-  }
   .hero-quick-bar {
-    padding: 5px 6px 5px 16px;
+    padding: 7px 8px 7px 14px;
+    border-radius: 22px;
+  }
+  .hero-quick-links {
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+  }
+  .hero-quick-chip {
+    flex-shrink: 0;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12.5px;
   }
   .hero-quick-wrap {
     margin-top: 24px;
@@ -574,10 +610,18 @@
   align-items: center;
   gap: 6px;
   margin-bottom: 14px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.habit-stepper-dots > span:not(.habit-stepper-line) {
+  flex-shrink: 0;
 }
 
 .habit-stepper-line {
   flex: 1;
+  min-width: 4px;
   height: 1px;
   background: var(--border-strong);
 }
@@ -1309,14 +1353,34 @@
 .bento-kpis-5 {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  gap: 6px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
 
+.bento-kpis-5 > * {
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 12px;
+}
+
+.bento-kpis-5 .bento-kpi-val {
+  font-size: clamp(15px, 1.8vw, 17px);
+  white-space: nowrap;
+}
+
 @media (max-width: 640px) {
   .bento-kpis-5 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .bento-kpis-5 > :nth-child(-n+3) {
+    grid-column: span 2;
+  }
+  .bento-kpis-5 > :nth-child(n+4) {
+    grid-column: span 3;
+    background: var(--card-soft);
+    border: 1px solid var(--border);
   }
 }
 
@@ -1326,8 +1390,8 @@
   align-items: flex-start;
   text-align: left;
   border-radius: 12px;
-  padding: 2px 6px;
-  margin: -2px -6px;
+  padding: 6px 8px;
+  margin: 0;
   transition: background var(--duration-fast);
 }
 
@@ -1439,6 +1503,15 @@
   z-index: 4;
 }
 
+@media (max-width: 640px) {
+  .tree-inspect-pill {
+    position: static;
+    align-self: stretch;
+    max-width: none;
+    margin: 10px 10px 0;
+  }
+}
+
 .tree-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1505,7 +1578,7 @@
 
 .tree-stat-value {
   font-family: var(--font-display);
-  font-size: 26px;
+  font-size: clamp(20px, 3vw, 26px);
   font-weight: 500;
   color: var(--deep-wine);
   line-height: 1.05;
@@ -1682,20 +1755,27 @@
 /* Home Schedule Timeline Cards (v1.mp4 00:19) */
 .home-schedule-timeline {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
   gap: 10px;
+}
+
+@media (max-width: 420px) {
+  .home-schedule-timeline {
+    grid-template-columns: 1fr;
+  }
 }
 
 .home-timeline-block {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   min-height: 92px;
-  padding: 12px 13px;
+  padding: 12px 14px;
   border-radius: 16px;
   text-align: left;
   border: 1px solid transparent;
+  overflow-wrap: anywhere;
   transition: transform var(--duration-fast), box-shadow var(--duration-fast);
 }
 
