@@ -80,6 +80,14 @@ import {
   shiftMonthKey,
 } from '../utils/financeUtils.js';
 import { collectFavorites, filterFavorites } from '../utils/favoritesUtils.js';
+import {
+  buildKeyDates,
+  buildYearHeatmap,
+  buildYearMonthlyCards,
+  formatWeekRangeWithRealYear,
+  getLinkedModuleForTemplate,
+  hasSavedPageContent,
+} from '../utils/yearGlanceUtils.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -655,5 +663,67 @@ assert.equal(favImported.tasks.filter((t) => t.favorite).length, 1);
 assert.equal(favImported.notes.filter((n) => n.favorite).length, 1);
 assert.equal(favImported.plannerPages.yearly_goals__2027.favorite, true);
 assert.equal(favImported.libraryItems.filter((b) => b.favorite).length, 1);
+
+// 22. Yearly Planner "Year at a glance" redesign & week-range real year fix
+assert.equal(formatWeekRangeWithRealYear(['2026-12-21', '2026-12-27']), '21 Dec – 27 Dec 2026');
+assert.equal(formatWeekRangeWithRealYear(['2026-12-28', '2027-01-03']), '28 Dec 2026 – 3 Jan 2027');
+
+assert.deepEqual(getLinkedModuleForTemplate({ id: 'fin_monthly', category: 'finance' }), { route: 'finance', label: 'Finance' });
+assert.deepEqual(getLinkedModuleForTemplate({ id: 'yearly_goals', category: 'yearly' }), { route: 'goals', label: 'Goals' });
+assert.deepEqual(getLinkedModuleForTemplate({ id: 'prod_daily_plan', actionRoute: 'daily' }), { route: 'daily', label: 'Daily Planner' });
+assert.equal(getLinkedModuleForTemplate({ id: 'per_notes', category: 'personal' }), null);
+
+assert.equal(hasSavedPageContent({ body: '  ' }), false);
+assert.equal(hasSavedPageContent({ body: 'Trip notes' }), true);
+assert.equal(hasSavedPageContent({ checklist: [{ id: '1', title: 'Pack', done: false }] }), true);
+
+const ygHm = buildYearHeatmap({
+  year: 2026,
+  tasks: [{ id: 't1', completed: true, completedDate: '2026-12-26' }],
+  habitLogs: { '2026-12-26': { entries: { h1: { done: true }, h2: { done: true } } } },
+  todayKey: '2026-12-26',
+  weekStartsOn: 1,
+});
+assert.equal(ygHm.totalDays, 365);
+assert.equal(ygHm.activeDays, 1);
+const dec26 = ygHm.cells.find((c) => !c.empty && c.key === '2026-12-26');
+assert.equal(dec26.tasksDone, 1);
+assert.equal(dec26.habitsDone, 2);
+
+const ygMonths = buildYearMonthlyCards({
+  year: 2026,
+  tasks: [
+    { id: 't1', date: '2026-12-10', completed: true },
+    { id: 't2', date: '2026-12-12', completed: false },
+  ],
+  habitLogs: { '2026-12-26': { entries: { h1: { done: true } } } },
+  focusSessions: [{ mode: 'focus', durationMin: 90, date: '2026-12-20' }],
+  financeEntries: [
+    { type: 'expense', amount: 1500, date: '2026-12-05' },
+    { type: 'income', amount: 5000, date: '2026-12-01' },
+  ],
+  todayKey: '2026-12-26',
+});
+assert.equal(ygMonths.months.length, 12);
+assert.equal(ygMonths.months[11].tasksDone, 1);
+assert.equal(ygMonths.months[11].tasksTotal, 2);
+assert.equal(ygMonths.months[11].habitsKept, 1);
+assert.equal(ygMonths.months[11].focusHours, 1.5);
+assert.equal(ygMonths.months[11].spending, 1500);
+assert.equal(ygMonths.months[11].isCurrentMonth, true);
+assert.equal(ygMonths.totals.focusHours, 1.5);
+
+const ygDates = buildKeyDates({
+  year: 2026,
+  events: [
+    { id: 'e1', title: 'Dinner', date: '2026-12-29' },
+    { id: 'e2', title: 'Past meetup', date: '2026-12-20' },
+  ],
+  goals: [{ id: 'g1', title: 'Finish book', scope: 'yearly', targetDate: '2026-12-26', completed: false }],
+  todayKey: '2026-12-26',
+});
+assert.equal(ygDates.upcoming[0].countdownLabel, 'Today');
+assert.equal(ygDates.upcoming[1].countdownLabel, 'In 3d');
+assert.equal(ygDates.past[0].countdownLabel, '6d ago');
 
 console.log('ALL_CHECKS_PASSED');

@@ -406,10 +406,12 @@ a {
   background: var(--deep-wine);
 }
 
-.tooltip-wrap:hover .sidebar-tooltip,
-.tooltip-wrap:focus-within .sidebar-tooltip {
-  opacity: 1;
-  transform: translateY(-50%) translateX(0);
+@media (hover: hover) and (pointer: fine) {
+  .tooltip-wrap:hover .sidebar-tooltip,
+  .tooltip-wrap:has(:focus-visible) .sidebar-tooltip {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+  }
 }
 
 .sidebar-bottom {
