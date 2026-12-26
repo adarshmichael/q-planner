@@ -491,10 +491,96 @@ a {
   background: var(--card);
   border-right: 1px solid var(--border);
   box-shadow: var(--shadow-modal);
-  padding: 20px 16px;
+  padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 16px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.mobile-drawer > * {
+  flex-shrink: 0;
+}
+
+/* Keep all 12 sidebar items visible on standard laptop heights (720px - 860px) without clipping tooltips */
+@media (max-height: 860px) {
+  .sidebar {
+    padding: 10px 8px;
+  }
+  .sidebar.expanded {
+    padding: 10px 10px;
+  }
+  .sidebar-collapse-btn {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 4px;
+  }
+  .sidebar-quick-add {
+    height: 38px;
+    min-width: 38px;
+    margin: 0 auto 8px;
+  }
+  .sidebar:not(.expanded) .sidebar-quick-add {
+    width: 38px;
+  }
+  .sidebar-nav {
+    gap: 3px;
+  }
+  .sidebar-item {
+    width: 38px;
+    height: 36px;
+    border-radius: 12px;
+  }
+  .sidebar-item-bg {
+    border-radius: 12px;
+  }
+  .sidebar-bottom {
+    padding-top: 8px;
+  }
+}
+
+@media (max-height: 700px) {
+  .sidebar {
+    padding: 8px 6px;
+  }
+  .sidebar-quick-add {
+    height: 34px;
+    min-width: 34px;
+    margin-bottom: 6px;
+  }
+  .sidebar:not(.expanded) .sidebar-quick-add {
+    width: 34px;
+  }
+  .sidebar-nav {
+    gap: 2px;
+  }
+  .sidebar-item {
+    width: 34px;
+    height: 31px;
+    border-radius: 10px;
+  }
+  .sidebar-item-bg {
+    border-radius: 10px;
+  }
+  .sidebar-bottom {
+    padding-top: 6px;
+  }
+}
+
+/* Extra-short split-screen windows: allow clean vertical scroll so every nav item stays reachable */
+@media (max-height: 560px) {
+  .sidebar {
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .sidebar::-webkit-scrollbar {
+    display: none;
+  }
+  .sidebar-tooltip {
+    display: none;
+  }
 }
 
 @media (max-width: 860px) {

@@ -252,7 +252,7 @@ export function Sidebar({
                 Quick add
               </button>
 
-              <nav style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+              <nav style={{ display: 'flex', flexDirection: 'column', gap: 5, flexGrow: 1, flexShrink: 0 }}>
                 {NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
                   const isActive = activePage === item.id;
@@ -261,7 +261,7 @@ export function Sidebar({
                       key={item.id}
                       type="button"
                       className={`sidebar-item ${isActive ? 'active' : ''}`}
-                      style={{ width: '100%', justifyContent: 'flex-start', padding: '0 14px', height: 46 }}
+                      style={{ width: '100%', justifyContent: 'flex-start', padding: '0 14px', height: 44, flexShrink: 0 }}
                       onClick={() => {
                         onNavigate(item.id);
                         onCloseMobileDrawer();
@@ -277,7 +277,7 @@ export function Sidebar({
                 })}
               </nav>
 
-              <div className="card-soft" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div className="card-soft" style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 'auto' }}>
                 <ProgressRing
                   size={44}
                   strokeWidth={3.5}

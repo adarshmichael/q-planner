@@ -568,6 +568,63 @@
   gap: 8px;
 }
 
+/* Shared Page Layout & Editorial Headings (Notes, Goals, Focus, Finance, Favorites) */
+.page-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-grid);
+  width: 100%;
+  min-width: 0;
+}
+
+.page-header-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 26px;
+  border-radius: var(--radius-card-lg);
+  background: linear-gradient(125deg, #FFFBFC 36%, #FCE7EC 100%);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.page-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.1rem, 4vw, 3.1rem);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--deep-wine);
+  line-height: 1.06;
+  margin-top: 2px;
+}
+
+.page-subtitle {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin-top: 5px;
+}
+
+.section-heading {
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 2vw, 1.7rem);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  color: var(--deep-wine);
+  line-height: 1.12;
+}
+
+@media (max-width: 600px) {
+  .page-header-row {
+    padding: 18px;
+    border-radius: 22px;
+    gap: 12px;
+  }
+}
+
 /* Responsive Utilities */
 .grid-2 {
   display: grid;
