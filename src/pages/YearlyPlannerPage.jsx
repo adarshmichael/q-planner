@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUpRight,
@@ -8,31 +8,18 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  ExternalLink,
   FileText,
-  HardDrive,
   Heart,
   Plus,
   Search,
   Sprout,
   Star,
   Target,
-  Trash2,
-  Upload,
   Wallet,
-  X,
 } from 'lucide-react';
-import { ConfirmModal } from '../components/ConfirmModal';
 import { PlannerPageEditor } from '../components/PlannerPageEditor';
 import { usePlanner } from '../context/PlannerContext';
 import { useToast } from '../context/ToastContext';
-import {
-  deleteLocalPdf,
-  formatFileSize,
-  getLocalPdfBlob,
-  listLocalPdfs,
-  saveLocalPdf,
-} from '../services/pdfStore';
 import { getCategory } from '../utils/categories';
 import {
   formatDayNumber,
@@ -86,24 +73,7 @@ export function YearlyPlannerPage({ onNavigate }) {
   const [selectedMonth, setSelectedMonth] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeEditor, setActiveEditor] = useState(null);
-
-  // Local-only PDF notebooks stored in IndexedDB (never deleted or uploaded!)
-  const [localPdfs, setLocalPdfs] = useState([]);
-  const [pdfViewer, setPdfViewer] = useState(null);
-  const [deletePdfTarget, setDeletePdfTarget] = useState(null);
-  const [importingPdf, setImportingPdf] = useState(false);
-  const fileInputRef = useRef(null);
   const pagesSectionRef = useRef(null);
-
-  useEffect(() => {
-    listLocalPdfs()
-      .then((rows) => setLocalPdfs(rows))
-      .catch(() => setLocalPdfs([]));
-  }, []);
-
-  useEffect(() => () => {
-    if (pdfViewer?.url) URL.revokeObjectURL(pdfViewer.url);
-  }, [pdfViewer]);
 
   const weekStartsOn = settings.weekStartsOn ?? 1;
 
@@ -257,54 +227,6 @@ export function YearlyPlannerPage({ onNavigate }) {
     });
   };
 
-  const handlePdfImport = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setImportingPdf(true);
-    try {
-      const meta = await saveLocalPdf(file, year);
-      setLocalPdfs((prev) => [meta, ...prev]);
-      showToast(`Saved "${meta.name}" on this device`, { tone: 'success' });
-    } catch (err) {
-      showToast(err?.message || 'Could not import PDF', { tone: 'error' });
-    } finally {
-      setImportingPdf(false);
-    }
-  };
-
-  const handleOpenPdf = async (meta) => {
-    try {
-      const blob = await getLocalPdfBlob(meta.id);
-      if (!blob) {
-        showToast('PDF not found on this device', { tone: 'error' });
-        return;
-      }
-      if (pdfViewer?.url) URL.revokeObjectURL(pdfViewer.url);
-      const url = URL.createObjectURL(blob);
-      setPdfViewer({ meta, url });
-    } catch {
-      showToast('Could not open PDF file', { tone: 'error' });
-    }
-  };
-
-  const handleConfirmDeletePdf = async () => {
-    if (!deletePdfTarget) return;
-    try {
-      await deleteLocalPdf(deletePdfTarget.id);
-      setLocalPdfs((prev) => prev.filter((p) => p.id !== deletePdfTarget.id));
-      if (pdfViewer?.meta?.id === deletePdfTarget.id) {
-        URL.revokeObjectURL(pdfViewer.url);
-        setPdfViewer(null);
-      }
-      showToast('PDF removed from this device');
-    } catch {
-      showToast('Could not remove PDF', { tone: 'error' });
-    } finally {
-      setDeletePdfTarget(null);
-    }
-  };
-
   // Current real week preview — ALWAYS labeled with its true calendar year(s)!
   const previewWeekDays = useMemo(
     () => getWeekDays(todayKey, weekStartsOn),
@@ -384,7 +306,7 @@ export function YearlyPlannerPage({ onNavigate }) {
               className="btn yearly-btn-wine"
               onClick={() => pagesSectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
             >
-              Pages &amp; PDFs
+              Pages
             </button>
           </div>
 
@@ -733,7 +655,7 @@ export function YearlyPlannerPage({ onNavigate }) {
         </section>
       </div>
 
-      {/* Saved Pages, Local PDFs & Collapsed "More pages" (Blank Templates) */}
+      {/* Saved Pages & Collapsed "More pages" (Blank Templates) */}
       <div ref={pagesSectionRef} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-grid)' }}>
         {/* Saved Pages (always shown when you have saved content/custom/pinned/favorite pages — nothing hidden or lost!) */}
         {savedPagesList.length > 0 && (
@@ -781,68 +703,6 @@ export function YearlyPlannerPage({ onNavigate }) {
             </div>
           </section>
         )}
-
-        {/* Local PDF Notebooks (IndexedDB only — preserved 100%) */}
-        <section className="card yg-pdf-card" aria-label="Local PDF notebooks">
-          <div className="yearly-pdf-top">
-            <div>
-              <h2 style={{ fontSize: 24 }}>PDF notebooks</h2>
-              <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <HardDrive size={14} color="var(--burgundy)" />
-                <strong>Stored on this device only (IndexedDB)</strong> — never uploaded or deleted by this redesign.
-              </p>
-            </div>
-            <div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/pdf,.pdf"
-                style={{ display: 'none' }}
-                onChange={handlePdfImport}
-              />
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={importingPdf}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload size={14} />
-                {importingPdf ? 'Importing...' : 'Import PDF'}
-              </button>
-            </div>
-          </div>
-
-          {localPdfs.length > 0 && (
-            <div className="yearly-pdf-list" style={{ marginTop: 12 }}>
-              {localPdfs.map((pdf) => (
-                <div key={pdf.id} className="yearly-pdf-chip">
-                  <FileText size={16} color="var(--burgundy)" style={{ flexShrink: 0 }} />
-                  <button
-                    type="button"
-                    onClick={() => handleOpenPdf(pdf)}
-                    style={{ flex: 1, minWidth: 0, textAlign: 'left' }}
-                  >
-                    <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--deep-wine)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {pdf.name}
-                    </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      {formatFileSize(pdf.size)} · On this device only
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    style={{ width: 28, height: 28 }}
-                    onClick={() => setDeletePdfTarget(pdf)}
-                    aria-label={`Remove ${pdf.name}`}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
 
         {/* Collapsed "More pages" section for blank templates */}
         <section className="card yg-more-card" aria-label="More planner pages">
@@ -1005,79 +865,6 @@ export function YearlyPlannerPage({ onNavigate }) {
           }
         }}
         onClose={() => setActiveEditor(null)}
-      />
-
-      {/* Local PDF Viewer Modal */}
-      <AnimatePresence>
-        {pdfViewer && (
-          <motion.div
-            className="modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => {
-              URL.revokeObjectURL(pdfViewer.url);
-              setPdfViewer(null);
-            }}
-          >
-            <motion.div
-              className="modal-card pdf-viewer-modal"
-              role="dialog"
-              aria-modal="true"
-              aria-label={pdfViewer.meta.name}
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 8 }}
-              transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="modal-header" style={{ marginBottom: 10 }}>
-                <div style={{ minWidth: 0 }}>
-                  <div className="eyebrow">Local device PDF (IndexedDB)</div>
-                  <h2 style={{ fontSize: 22, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {pdfViewer.meta.name}
-                  </h2>
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <a
-                    href={pdfViewer.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn btn-secondary btn-sm"
-                  >
-                    <ExternalLink size={14} /> Open tab
-                  </a>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    onClick={() => {
-                      URL.revokeObjectURL(pdfViewer.url);
-                      setPdfViewer(null);
-                    }}
-                    aria-label="Close PDF viewer"
-                  >
-                    <X size={20} />
-                  </button>
-                </div>
-              </div>
-              <iframe
-                title={pdfViewer.meta.name}
-                src={pdfViewer.url}
-                style={{ width: '100%', height: '68vh', border: '1px solid var(--border)', borderRadius: 14, background: '#FAF6F7' }}
-              />
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <ConfirmModal
-        open={Boolean(deletePdfTarget)}
-        title="Remove local PDF?"
-        message={`This removes "${deletePdfTarget?.name || ''}" from this device's IndexedDB storage.`}
-        confirmLabel="Remove PDF"
-        tone="danger"
-        onConfirm={handleConfirmDeletePdf}
-        onCancel={() => setDeletePdfTarget(null)}
       />
     </motion.div>
   );

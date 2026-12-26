@@ -6023,3 +6023,62 @@ input[type='search'] {
   color: var(--burgundy);
   border-color: var(--border-strong);
 }
+
+/* Library PDF Cards (moved from Yearly Planner, IndexedDB local-only) */
+.lib-pdf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-grid);
+}
+
+.lib-pdf-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+}
+
+.lib-pdf-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lib-pdf-icon {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 12px;
+  background: var(--blush);
+  color: var(--burgundy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lib-pdf-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1.18;
+  color: var(--deep-wine);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+.lib-pdf-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+.lib-pdf-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

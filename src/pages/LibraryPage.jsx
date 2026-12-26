@@ -1,8 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
+  ExternalLink,
+  FileText,
   Film,
+  HardDrive,
   Headphones,
   Heart,
   Minus,
@@ -11,13 +14,24 @@ import {
   Plus,
   Search,
   Star,
+  Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import { BookCover } from '../components/BookCover';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { LibraryModal } from '../components/LibraryModal';
 import { YouTubeLibraryCard } from '../components/YouTubeLibraryCard';
 import { YouTubePlayerModal } from '../components/YouTubePlayerModal';
 import { usePlanner } from '../context/PlannerContext';
 import { useToast } from '../context/ToastContext';
+import {
+  deleteLocalPdf,
+  formatFileSize,
+  getLocalPdfBlob,
+  listLocalPdfs,
+  saveLocalPdf,
+} from '../services/pdfStore';
 import { getWeekDays } from '../utils/dateUtils';
 import {
   calculateFinishedInYear,
@@ -92,11 +106,28 @@ export function LibraryPage() {
   } = usePlanner();
   const { showToast } = useToast();
 
-  const [tab, setTab] = useState('books'); // 'books' | 'films' | 'podcasts' | 'playlists'
+  const [tab, setTab] = useState('books'); // 'books' | 'films' | 'podcasts' | 'playlists' | 'pdfs'
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [modalState, setModalState] = useState({ open: false, kind: 'book', editing: null });
   const [playingId, setPlayingId] = useState(null);
+
+  // Local-only PDF notebooks stored in the existing IndexedDB store (q_planner_pdfs_v1)
+  const [localPdfs, setLocalPdfs] = useState([]);
+  const [pdfViewer, setPdfViewer] = useState(null); // { meta, url }
+  const [deletePdfTarget, setDeletePdfTarget] = useState(null);
+  const [importingPdf, setImportingPdf] = useState(false);
+  const pdfInputRef = useRef(null);
+
+  useEffect(() => {
+    listLocalPdfs()
+      .then((rows) => setLocalPdfs(rows))
+      .catch(() => setLocalPdfs([]));
+  }, []);
+
+  useEffect(() => () => {
+    if (pdfViewer?.url) URL.revokeObjectURL(pdfViewer.url);
+  }, [pdfViewer]);
 
   const playingItem = useMemo(
     () => (playingId ? libraryItems.find((i) => i.id === playingId) || null : null),
@@ -152,6 +183,58 @@ export function LibraryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [libraryItems, q]
   );
+  const filteredPdfs = useMemo(
+    () => localPdfs.filter((p) => !q || (p.name || '').toLowerCase().includes(q)),
+    [localPdfs, q]
+  );
+
+  const handlePdfImport = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingPdf(true);
+    try {
+      const meta = await saveLocalPdf(file, currentYear);
+      setLocalPdfs((prev) => [meta, ...prev]);
+      showToast(`Saved "${meta.name}" on this device`, { tone: 'success' });
+    } catch (err) {
+      showToast(err?.message || 'Could not import PDF', { tone: 'error' });
+    } finally {
+      setImportingPdf(false);
+    }
+  };
+
+  const handleOpenPdf = async (meta) => {
+    try {
+      const blob = await getLocalPdfBlob(meta.id);
+      if (!blob) {
+        showToast('PDF not found on this device', { tone: 'error' });
+        return;
+      }
+      if (pdfViewer?.url) URL.revokeObjectURL(pdfViewer.url);
+      const url = URL.createObjectURL(blob);
+      setPdfViewer({ meta, url });
+    } catch {
+      showToast('Could not open PDF file', { tone: 'error' });
+    }
+  };
+
+  const handleConfirmDeletePdf = async () => {
+    if (!deletePdfTarget) return;
+    try {
+      await deleteLocalPdf(deletePdfTarget.id);
+      setLocalPdfs((prev) => prev.filter((p) => p.id !== deletePdfTarget.id));
+      if (pdfViewer?.meta?.id === deletePdfTarget.id) {
+        URL.revokeObjectURL(pdfViewer.url);
+        setPdfViewer(null);
+      }
+      showToast('PDF removed from this device');
+    } catch {
+      showToast('Could not remove PDF', { tone: 'error' });
+    } finally {
+      setDeletePdfTarget(null);
+    }
+  };
 
   const handleSaveModal = (payload) => {
     if (modalState.editing) {
@@ -239,6 +322,7 @@ export function LibraryPage() {
             { id: 'films', label: `Films (${libraryItems.filter((i) => i.kind === 'film').length})` },
             { id: 'podcasts', label: `Podcasts (${libraryItems.filter((i) => i.kind === 'podcast').length})` },
             { id: 'playlists', label: `YouTube (${libraryItems.filter((i) => i.kind === 'playlist').length})` },
+            { id: 'pdfs', label: `PDFs (${localPdfs.length})` },
           ].map((t) => (
             <button
               key={t.id}
@@ -557,6 +641,104 @@ export function LibraryPage() {
         </section>
       )}
 
+      {/* LOCAL PDFs TAB (IndexedDB — stays on this device only) */}
+      {tab === 'pdfs' && (
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <h2 style={{ fontSize: 28 }}>PDF notebooks</h2>
+              <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <HardDrive size={14} color="var(--burgundy)" />
+                <strong>Stored on this device only (IndexedDB)</strong> — never uploaded to the cloud.
+              </p>
+            </div>
+
+            <div>
+              <input
+                ref={pdfInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                style={{ display: 'none' }}
+                onChange={handlePdfImport}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={importingPdf}
+                onClick={() => pdfInputRef.current?.click()}
+              >
+                <Upload size={14} />
+                {importingPdf ? 'Importing...' : 'Import PDF'}
+              </button>
+            </div>
+          </div>
+
+          {filteredPdfs.length === 0 ? (
+            <div className="card empty-state" style={{ padding: 30 }}>
+              <div className="empty-state-icon"><FileText size={22} /></div>
+              <div className="empty-state-title">
+                {localPdfs.length === 0 ? 'No PDFs saved on this device' : 'No matching PDFs'}
+              </div>
+              <p style={{ fontSize: 13.5, maxWidth: 420 }}>
+                {localPdfs.length === 0
+                  ? 'Import notebooks or guides as PDFs (up to 50 MB each). They remain privately in this browser’s IndexedDB storage.'
+                  : 'Try clearing your search to view all saved PDFs.'}
+              </p>
+              {localPdfs.length === 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ marginTop: 6 }}
+                  disabled={importingPdf}
+                  onClick={() => pdfInputRef.current?.click()}
+                >
+                  <Upload size={14} /> Import PDF
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="lib-pdf-grid">
+              {filteredPdfs.map((pdf) => (
+                <article key={pdf.id} className="card lib-pdf-card">
+                  <div className="lib-pdf-card-top">
+                    <span className="lib-pdf-icon" aria-hidden="true">
+                      <FileText size={20} />
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <h3 className="lib-pdf-title" title={pdf.name}>{pdf.name}</h3>
+                      <p className="lib-pdf-meta tabular">
+                        {formatFileSize(pdf.size)} · On this device only
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="lib-pdf-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={() => handleOpenPdf(pdf)}
+                    >
+                      Open
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon notes-delete-btn"
+                      style={{ width: 34, height: 34 }}
+                      onClick={() => setDeletePdfTarget(pdf)}
+                      aria-label={`Delete ${pdf.name}`}
+                      title="Delete PDF"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       <LibraryModal
         open={modalState.open}
         initialKind={modalState.kind}
@@ -571,6 +753,79 @@ export function LibraryPage() {
         isOnline={isOnline}
         onProgress={logLibraryProgress}
         onClose={() => setPlayingId(null)}
+      />
+
+      {/* Local PDF Viewer Modal */}
+      <AnimatePresence>
+        {pdfViewer && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => {
+              URL.revokeObjectURL(pdfViewer.url);
+              setPdfViewer(null);
+            }}
+          >
+            <motion.div
+              className="modal-card pdf-viewer-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label={pdfViewer.meta.name}
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 8 }}
+              transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header" style={{ marginBottom: 10 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="eyebrow">Local device PDF (IndexedDB)</div>
+                  <h2 style={{ fontSize: 22, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {pdfViewer.meta.name}
+                  </h2>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <a
+                    href={pdfViewer.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-secondary btn-sm"
+                  >
+                    <ExternalLink size={14} /> Open tab
+                  </a>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    onClick={() => {
+                      URL.revokeObjectURL(pdfViewer.url);
+                      setPdfViewer(null);
+                    }}
+                    aria-label="Close PDF viewer"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+              </div>
+              <iframe
+                title={pdfViewer.meta.name}
+                src={pdfViewer.url}
+                style={{ width: '100%', height: '68vh', border: '1px solid var(--border)', borderRadius: 14, background: '#FAF6F7' }}
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <ConfirmModal
+        open={Boolean(deletePdfTarget)}
+        title="Delete local PDF?"
+        message={`This removes "${deletePdfTarget?.name || ''}" from this device's IndexedDB storage.`}
+        confirmLabel="Delete PDF"
+        tone="danger"
+        onConfirm={handleConfirmDeletePdf}
+        onCancel={() => setDeletePdfTarget(null)}
       />
     </motion.div>
   );
