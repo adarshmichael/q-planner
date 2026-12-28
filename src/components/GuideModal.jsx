@@ -38,7 +38,7 @@ export function GuideModal({ open, onClose }) {
     {
       icon: Cloud,
       title: 'Offline-first sync',
-      body: 'All changes save immediately on your device via IndexedDB and sync across devices when signed in with Google on Firebase Spark (free plan).',
+      body: 'All changes save immediately on your device and sync across devices when signed in with Google.',
     },
     {
       icon: Sprout,

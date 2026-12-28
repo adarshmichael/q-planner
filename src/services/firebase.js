@@ -58,7 +58,7 @@ export { app, auth, db, googleProvider };
 
 export async function signInWithGoogle() {
   if (!auth || !googleProvider) {
-    throw new Error('Firebase is not configured yet. Add your VITE_FIREBASE_* keys to .env.');
+    throw new Error('Sign-in is not available right now.');
   }
   try {
     return await signInWithPopup(auth, googleProvider);

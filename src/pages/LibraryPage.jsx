@@ -649,7 +649,7 @@ export function LibraryPage() {
               <h2 style={{ fontSize: 28 }}>PDF notebooks</h2>
               <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <HardDrive size={14} color="var(--burgundy)" />
-                <strong>Stored on this device only (IndexedDB)</strong> — never uploaded to the cloud.
+                <strong>Stored on this device only</strong> — never uploaded to the cloud.
               </p>
             </div>
 
@@ -681,7 +681,7 @@ export function LibraryPage() {
               </div>
               <p style={{ fontSize: 13.5, maxWidth: 420 }}>
                 {localPdfs.length === 0
-                  ? 'Import notebooks or guides as PDFs (up to 50 MB each). They remain privately in this browser’s IndexedDB storage.'
+                  ? 'Import notebooks or guides as PDFs (up to 50 MB each). They stay privately on this device.'
                   : 'Try clearing your search to view all saved PDFs.'}
               </p>
               {localPdfs.length === 0 && (
@@ -781,7 +781,7 @@ export function LibraryPage() {
             >
               <div className="modal-header" style={{ marginBottom: 10 }}>
                 <div style={{ minWidth: 0 }}>
-                  <div className="eyebrow">Local device PDF (IndexedDB)</div>
+                  <div className="eyebrow">Saved on this device</div>
                   <h2 style={{ fontSize: 22, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {pdfViewer.meta.name}
                   </h2>
@@ -821,7 +821,7 @@ export function LibraryPage() {
       <ConfirmModal
         open={Boolean(deletePdfTarget)}
         title="Delete local PDF?"
-        message={`This removes "${deletePdfTarget?.name || ''}" from this device's IndexedDB storage.`}
+        message={`This removes "${deletePdfTarget?.name || ''}" from this device.`}
         confirmLabel="Delete PDF"
         tone="danger"
         onConfirm={handleConfirmDeletePdf}

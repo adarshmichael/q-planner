@@ -348,7 +348,7 @@ export function PlannerProvider({ children }) {
       },
       onSyncMeta: (meta) => setSyncMeta(meta),
       onError: (err) => {
-        setSyncError(err?.message || 'Could not sync with Firestore.');
+        setSyncError(err?.message || 'Could not sync right now.');
         setDataLoading(false);
       },
     });
@@ -362,7 +362,7 @@ export function PlannerProvider({ children }) {
 
   // Derived sync status label
   const syncStatus = useMemo(() => {
-    if (!isFirebaseConfigured) return { state: 'offline', label: 'Setup needed', detail: 'Firebase not configured' };
+    if (!isFirebaseConfigured) return { state: 'offline', label: 'Unavailable', detail: 'Cloud sync unavailable' };
     if (inviteStatus === 'denied') return { state: 'offline', label: 'Invite only', detail: 'Account not invited' };
     if (syncError) return { state: 'error', label: 'Sync error', detail: syncError };
     if (!user) return { state: 'offline', label: 'Not signed in', detail: 'Sign in for cloud sync' };

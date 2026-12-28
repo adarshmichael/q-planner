@@ -114,7 +114,7 @@ export function SettingsPage() {
         <section className="card" aria-label="Profile and cloud sync">
           <h2 style={{ fontSize: 27, marginBottom: 4 }}>Profile & sync</h2>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 18 }}>
-            Your personal greeting and Google sign-in sync via Firebase Spark plan (free tier).
+            Your personal greeting and Google sign-in sync across your devices.
           </p>
 
           <form onSubmit={handleSaveName} style={{ display: 'flex', gap: 10, alignItems: 'flex-end', marginBottom: 20 }}>
@@ -172,7 +172,7 @@ export function SettingsPage() {
                       ? `${user.email} · ${syncStatus.detail}`
                       : isFirebaseConfigured
                         ? 'Sign in with Google to sync across devices.'
-                        : 'Add your free Firebase config in .env to enable cloud sync.'}
+                        : 'Cloud sync is currently unavailable.'}
                   </div>
                 </div>
               </div>
@@ -192,8 +192,7 @@ export function SettingsPage() {
 
             {!isFirebaseConfigured && (
               <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
-                Copy <code>.env.example</code> to <code>.env</code>, fill in your free Firebase Spark project keys,
-                deploy <code>firestore.rules</code>, and restart the dev server. Until then, everything saves cleanly in your browser.
+                Cloud sync is not set up yet. Until then, everything saves on this device.
               </div>
             )}
           </div>
@@ -399,10 +398,7 @@ export function SettingsPage() {
 
           <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border)', display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', fontSize: 12.5, color: 'var(--text-secondary)' }}>
             <CheckCircle2 size={15} color="var(--success)" />
-            <span>
-              Firebase security rules in <code>firestore.rules</code> restrict every document strictly to{' '}
-              <code>users/{'{uid}'}</code> so no other user can read or modify your planner.
-            </span>
+            <span>Other users can't see your planner</span>
           </div>
         </section>
       </div>

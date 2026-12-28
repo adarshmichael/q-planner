@@ -55,10 +55,9 @@ export function AuthGate({
 
         {status === 'unconfigured' && (
           <>
-            <h1 className="auth-gate-title">Sign-in setup required</h1>
+            <h1 className="auth-gate-title">Sign-in unavailable</h1>
             <p className="auth-gate-copy">
-              Add your Firebase configuration to <code>.env</code> and publish{' '}
-              <code>firestore.rules</code> to sign in to Q Planner.
+              Sign-in is not available right now. Please try again later.
             </p>
           </>
         )}
