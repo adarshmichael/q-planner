@@ -9,6 +9,14 @@ export function hasEligibleInviteAccount(user) {
   return Boolean(user && user.emailVerified === true && normalizeInviteEmail(user.email));
 }
 
+export function isOwnerInviteRole(role) {
+  return role === 'owner';
+}
+
+export function hasOwnerAccess({ inviteStatus, role }) {
+  return inviteStatus === 'allowed' && isOwnerInviteRole(role);
+}
+
 /**
  * Resolves invite status from a Firestore snapshot of /allowedUsers/{lowercase-email}.
  * - If doc exists (even from persistent local cache), allow access so invited users work offline.

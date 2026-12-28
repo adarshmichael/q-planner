@@ -16,6 +16,7 @@ import {
 } from '../services/firestoreSync';
 import {
   hasEligibleInviteAccount,
+  hasOwnerAccess,
   normalizeInviteEmail,
   resolveInviteFromError,
   resolveInviteFromSnapshot,
@@ -80,6 +81,7 @@ export function PlannerProvider({ children }) {
   const [inviteStatus, setInviteStatus] = useState(
     isFirebaseConfigured ? 'checking' : 'unconfigured'
   );
+  const [inviteRole, setInviteRole] = useState(null);
   const [inviteCheckKey, setInviteCheckKey] = useState(0);
   const [dataLoading, setDataLoading] = useState(false);
   const [isOnline, setIsOnline] = useState(
@@ -88,11 +90,15 @@ export function PlannerProvider({ children }) {
   const [syncMeta, setSyncMeta] = useState({ pending: false, fromCache: false });
   const [syncError, setSyncError] = useState(null);
 
+  const isOwner = hasOwnerAccess({ inviteStatus, role: inviteRole });
+
   const todayKey = getTodayKey();
   const userRef = useRef(null);
   userRef.current = user;
   const inviteStatusRef = useRef(inviteStatus);
   inviteStatusRef.current = inviteStatus;
+  const isOwnerRef = useRef(isOwner);
+  isOwnerRef.current = isOwner;
   const stateRef = useRef({ tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings });
   stateRef.current = { tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings };
 
@@ -136,6 +142,7 @@ export function PlannerProvider({ children }) {
     if (!isFirebaseConfigured || !auth) {
       setAuthLoading(false);
       setInviteStatus('unconfigured');
+      setInviteRole(null);
       return undefined;
     }
     const unsub = onAuthStateChanged(
@@ -145,6 +152,7 @@ export function PlannerProvider({ children }) {
         setAuthLoading(false);
         if (!fbUser) {
           setInviteStatus('signed_out');
+          setInviteRole(null);
           const local = loadLocalState();
           setTasks(local.tasks);
           setEvents(local.events);
@@ -163,11 +171,13 @@ export function PlannerProvider({ children }) {
           setSyncError(null);
         } else {
           setInviteStatus('checking');
+          setInviteRole(null);
         }
       },
       (err) => {
         setSyncError(err?.message || 'Authentication error');
         setInviteStatus('signed_out');
+        setInviteRole(null);
         setAuthLoading(false);
       }
     );
@@ -178,20 +188,24 @@ export function PlannerProvider({ children }) {
   useEffect(() => {
     if (!isFirebaseConfigured) {
       setInviteStatus('unconfigured');
+      setInviteRole(null);
       return undefined;
     }
     if (authLoading) return undefined;
     if (!user) {
       setInviteStatus('signed_out');
+      setInviteRole(null);
       return undefined;
     }
     if (!hasEligibleInviteAccount(user)) {
       setInviteStatus('denied');
+      setInviteRole(null);
       return undefined;
     }
 
     const email = normalizeInviteEmail(user.email);
     setInviteStatus('checking');
+    setInviteRole(null);
     let serverAnswered = false;
     let offlineFallbackTimer = null;
 
@@ -203,7 +217,7 @@ export function PlannerProvider({ children }) {
     };
 
     const unsub = subscribeInviteDoc(email, {
-      onSnapshot: ({ exists, fromCache }) => {
+      onSnapshot: ({ exists, fromCache, role }) => {
         if (!fromCache) {
           serverAnswered = true;
           clearFallback();
@@ -215,20 +229,24 @@ export function PlannerProvider({ children }) {
         });
         if (next === 'allowed') {
           clearFallback();
+          setInviteRole(role ?? null);
           setInviteStatus('allowed');
           setSyncError(null);
         } else if (next === 'denied') {
           clearFallback();
+          setInviteRole(null);
           setInviteStatus('denied');
         } else if (next === 'offline_unverified') {
           clearFallback();
           if (inviteStatusRef.current !== 'allowed') {
+            setInviteRole(null);
             setInviteStatus('offline_unverified');
           }
         } else if (!offlineFallbackTimer) {
           // Online cache miss: give server a few seconds before showing offline_unverified
           offlineFallbackTimer = setTimeout(() => {
             if (!serverAnswered && inviteStatusRef.current !== 'allowed') {
+              setInviteRole(null);
               setInviteStatus('offline_unverified');
             }
           }, 5000);
@@ -240,6 +258,7 @@ export function PlannerProvider({ children }) {
           errorCode: err?.code,
           previousStatus: inviteStatusRef.current,
         });
+        if (next !== 'allowed') setInviteRole(null);
         setInviteStatus(next);
       },
     });
@@ -796,6 +815,7 @@ export function PlannerProvider({ children }) {
   );
 
   const loadDemoData = useCallback(() => {
+    if (!isOwnerRef.current) return;
     const demo = buildDemoData(todayKey);
     const mergeById = (existing, incoming) => {
       const map = new Map(existing.map((i) => [i.id, i]));
@@ -846,6 +866,7 @@ export function PlannerProvider({ children }) {
   }, [todayKey, tasks, events, habits, habitLogs, dailyNotes, handleRemoteWrite, showToast]);
 
   const resetDemoData = useCallback(() => {
+    if (!isOwnerRef.current) return;
     const demoTaskIds = tasks.filter((t) => t.isDemo).map((t) => t.id);
     const demoEventIds = events.filter((e) => e.isDemo).map((e) => e.id);
     const demoHabitIds = habits.filter((h) => h.isDemo).map((h) => h.id);
@@ -1609,6 +1630,7 @@ export function PlannerProvider({ children }) {
       user,
       authLoading,
       inviteStatus,
+      isOwner,
       recheckInvite,
       dataLoading,
       isOnline,
@@ -1671,7 +1693,7 @@ export function PlannerProvider({ children }) {
     [
       tasks, events, habits, habitLogs, dailyNotes, plannerPages, libraryItems, quitHabits, notes, goals, focusSessions, financeEntries, savingsGoals, settings, todayKey,
       hasAnyData, hasDemoData, displayName, xp, streaks,
-      user, authLoading, inviteStatus, recheckInvite, dataLoading, isOnline, syncStatus,
+      user, authLoading, inviteStatus, isOwner, recheckInvite, dataLoading, isOnline, syncStatus,
       signIn, signOut, updateSettings, addTask, updateTask, toggleTaskComplete,
       deleteTask, addEvent, updateEvent, deleteEvent, addHabit, updateHabit,
       deleteHabit, toggleHabitCompletion, setHabitProgress, pourWater, updateDailyNote,

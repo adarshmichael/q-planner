@@ -32,6 +32,7 @@ export function SettingsPage() {
     settings,
     user,
     isFirebaseConfigured,
+    isOwner,
     syncStatus,
     hasDemoData,
     hasAnyData,
@@ -95,7 +96,9 @@ export function SettingsPage() {
         <div className="page-hero-content">
           <h1>Settings</h1>
           <p className="page-hero-subtitle">
-            Manage your profile, appearance, offline sync, backups, and sample data.
+            {isOwner
+              ? 'Manage your profile, appearance, offline sync, backups, and sample data.'
+              : 'Manage your profile, appearance, offline sync, and backups.'}
           </p>
         </div>
         <div className="page-hero-actions">
@@ -321,13 +324,15 @@ export function SettingsPage() {
           </div>
         </section>
 
-        {/* Data Backup & Demo Controls */}
+        {/* Data Backup Controls */}
         <section className="card" style={{ gridColumn: '1 / -1' }} aria-label="Data management">
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 18 }}>
             <div>
-              <h2 style={{ fontSize: 27, marginBottom: 4 }}>Data, backup & demo</h2>
+              <h2 style={{ fontSize: 27, marginBottom: 4 }}>{isOwner ? 'Data, backup & demo' : 'Data & backup'}</h2>
               <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                Export or import JSON backups anytime. Demo items are tagged separately so resetting them never deletes your own work.
+                {isOwner
+                  ? 'Export or import JSON backups anytime. Demo items are tagged separately so resetting them never deletes your own work.'
+                  : 'Export or import JSON backups anytime.'}
               </p>
             </div>
 
@@ -362,20 +367,24 @@ export function SettingsPage() {
               {importing ? 'Importing...' : 'Import JSON'}
             </button>
 
-            <button type="button" className="btn btn-primary" onClick={loadDemoData}>
-              <Sparkles size={15} />
-              {hasDemoData ? 'Reload demo data' : 'Load demo data'}
-            </button>
+            {isOwner && (
+              <>
+                <button type="button" className="btn btn-primary" onClick={loadDemoData}>
+                  <Sparkles size={15} />
+                  {hasDemoData ? 'Reload demo data' : 'Load demo data'}
+                </button>
 
-            <button
-              type="button"
-              className="btn btn-outline"
-              disabled={!hasDemoData}
-              onClick={() => setConfirmState('reset-demo')}
-            >
-              <RotateCcw size={15} />
-              Reset demo data
-            </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  disabled={!hasDemoData}
+                  onClick={() => setConfirmState('reset-demo')}
+                >
+                  <RotateCcw size={15} />
+                  Reset demo data
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -398,18 +407,20 @@ export function SettingsPage() {
         </section>
       </div>
 
-      <ConfirmModal
-        open={confirmState === 'reset-demo'}
-        title="Reset demo data?"
-        message="This removes only the sample tasks, events, habits, and logs marked as demo. Your own planner items stay untouched."
-        confirmLabel="Remove demo data"
-        tone="primary"
-        onConfirm={() => {
-          resetDemoData();
-          setConfirmState(null);
-        }}
-        onCancel={() => setConfirmState(null)}
-      />
+      {isOwner && (
+        <ConfirmModal
+          open={confirmState === 'reset-demo'}
+          title="Reset demo data?"
+          message="This removes only the sample tasks, events, habits, and logs marked as demo. Your own planner items stay untouched."
+          confirmLabel="Remove demo data"
+          tone="primary"
+          onConfirm={() => {
+            resetDemoData();
+            setConfirmState(null);
+          }}
+          onCancel={() => setConfirmState(null)}
+        />
+      )}
 
       <ConfirmModal
         open={confirmState === 'clear-all'}

@@ -21,6 +21,7 @@ export function subscribeInviteDoc(email, callbacks) {
       callbacks.onSnapshot?.({
         exists: snap.exists(),
         fromCache: snap.metadata.fromCache,
+        role: snap.exists() ? (snap.data()?.role ?? null) : null,
       });
     },
     (err) => callbacks.onError?.(err)

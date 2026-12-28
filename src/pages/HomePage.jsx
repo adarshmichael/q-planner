@@ -12,7 +12,6 @@ import {
   PencilLine,
   Play,
   Plus,
-  Sparkles,
   Sprout,
   Star,
   Sun,
@@ -78,7 +77,6 @@ export function HomePage({ onNavigate, onOpenQuickAdd, onEditItem }) {
     toggleHabitCompletion,
     updateDailyNote,
     pourWater,
-    loadDemoData,
   } = usePlanner();
   const { showToast } = useToast();
 
@@ -841,8 +839,7 @@ export function HomePage({ onNavigate, onOpenQuickAdd, onEditItem }) {
           <div style={{ maxWidth: 560 }}>
             <h2 style={{ fontSize: 30, marginBottom: 6 }}>Your quiet space is ready</h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: 14.5, lineHeight: 1.6 }}>
-              Q Planner starts empty with zero fake data. Add your first task or habit to begin earning XP,
-              or load optional sample data to preview every view immediately.
+              Q Planner starts empty. Add your first task or habit to begin earning XP.
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -853,10 +850,6 @@ export function HomePage({ onNavigate, onOpenQuickAdd, onEditItem }) {
             <button type="button" className="btn btn-secondary" onClick={() => onOpenQuickAdd('habit', todayKey)}>
               <Sprout size={16} />
               Add first habit
-            </button>
-            <button type="button" className="btn btn-outline" onClick={loadDemoData}>
-              <Sparkles size={15} />
-              Load demo data
             </button>
           </div>
         </section>

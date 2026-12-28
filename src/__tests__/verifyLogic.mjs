@@ -90,6 +90,8 @@ import {
 } from '../utils/yearGlanceUtils.js';
 import {
   hasEligibleInviteAccount,
+  hasOwnerAccess,
+  isOwnerInviteRole,
   normalizeInviteEmail,
   resolveInviteFromError,
   resolveInviteFromSnapshot,
@@ -747,6 +749,22 @@ assert.equal(resolveInviteFromSnapshot({ exists: false, fromCache: true, isOnlin
 assert.equal(resolveInviteFromError({ errorCode: 'permission-denied', previousStatus: 'allowed' }), 'denied');
 assert.equal(resolveInviteFromError({ errorCode: 'unavailable', previousStatus: 'allowed' }), 'allowed');
 assert.equal(resolveInviteFromError({ errorCode: 'unavailable', previousStatus: 'checking' }), 'offline_unverified');
+assert.equal(isOwnerInviteRole('owner'), true);
+assert.equal(isOwnerInviteRole('OWNER'), false);
+assert.equal(isOwnerInviteRole('member'), false);
+assert.equal(isOwnerInviteRole(null), false);
+assert.equal(isOwnerInviteRole(undefined), false);
+assert.equal(hasOwnerAccess({ inviteStatus: 'allowed', role: 'owner' }), true);
+assert.equal(hasOwnerAccess({ inviteStatus: 'checking', role: 'owner' }), false);
+assert.equal(hasOwnerAccess({ inviteStatus: 'allowed', role: 'member' }), false);
+assert.equal(hasOwnerAccess({ inviteStatus: 'allowed', role: null }), false);
+assert.equal(hasOwnerAccess({ inviteStatus: 'denied', role: 'owner' }), false);
+assert.equal(hasOwnerAccess({ inviteStatus: 'signed_out', role: 'owner' }), false);
+
+const homePageText = fs.readFileSync(new URL('../pages/HomePage.jsx', import.meta.url), 'utf8');
+assert.equal(homePageText.includes('loadDemoData'), false);
+assert.equal(homePageText.includes('Load demo data'), false);
+assert.equal(homePageText.toLowerCase().includes('sample data'), false);
 
 const rulesText = fs.readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
 assert.equal(rulesText.includes('function isOwner('), false);
