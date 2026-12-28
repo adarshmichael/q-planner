@@ -8,6 +8,24 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { normalizeInviteEmail } from '../utils/inviteUtils';
+
+export function subscribeInviteDoc(email, callbacks) {
+  const normalized = normalizeInviteEmail(email);
+  if (!db || !normalized) return () => {};
+
+  return onSnapshot(
+    doc(db, 'allowedUsers', normalized),
+    { includeMetadataChanges: true },
+    (snap) => {
+      callbacks.onSnapshot?.({
+        exists: snap.exists(),
+        fromCache: snap.metadata.fromCache,
+      });
+    },
+    (err) => callbacks.onError?.(err)
+  );
+}
 
 function userCol(uid, name) {
   return collection(db, 'users', uid, name);

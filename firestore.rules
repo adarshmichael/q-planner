@@ -1,51 +1,75 @@
 rules_version = '2';
 
-// Q Planner — Firestore Security Rules (Spark Plan)
-// Each signed-in user can read and write ONLY their own subtree under /users/{uid}.
+// Q Planner — Firestore Security Rules (Spark Plan, invite-only)
+// Each signed-in user can read and write ONLY their own subtree under /users/{uid},
+// only if their email is verified and a document exists at /allowedUsers/{lowercase-email}.
+// Manage invite documents manually in Firebase Console (lowercase email as document ID).
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isOwner(userId) {
-      return request.auth != null && request.auth.uid == userId;
+    function hasVerifiedEmail() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 0;
+    }
+
+    function isInvitedUser() {
+      return hasVerifiedEmail()
+        && exists(/databases/$(database)/documents/allowedUsers/$(request.auth.token.email.lower()));
+    }
+
+    function isAllowedOwner(userId) {
+      return request.auth != null
+        && request.auth.uid == userId
+        && isInvitedUser();
+    }
+
+    match /allowedUsers/{email} {
+      // Users may read only their own invite document (no listing, no writes from the app).
+      allow get: if hasVerifiedEmail()
+        && request.auth.token.email.lower() == email;
+      allow list: if false;
+      allow write: if false;
     }
 
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read, write: if isAllowedOwner(userId);
 
       match /meta/{docId} {
-        allow read, write: if isOwner(userId);
+        allow read, write: if isAllowedOwner(userId);
       }
 
       match /tasks/{taskId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 200;
       }
 
       match /events/{eventId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 200;
       }
 
       match /habits/{habitId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 120;
       }
 
       match /habitLogs/{dateKey} {
-        allow read, write: if isOwner(userId);
+        allow read, write: if isAllowedOwner(userId);
       }
 
       match /dailyNotes/{dateKey} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && (!('sleepHours' in request.resource.data)
             || request.resource.data.sleepHours == null
             || (request.resource.data.sleepHours is number
@@ -59,48 +83,48 @@ service cloud.firestore {
       }
 
       match /plannerPages/{pageId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 160;
       }
 
       match /libraryItems/{itemId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 180;
       }
 
       match /quitHabits/{quitId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 140;
       }
 
       match /notes/{noteId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 200;
       }
 
       match /goals/{goalId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 180;
       }
 
       match /focusSessions/{sessionId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 140
@@ -110,8 +134,8 @@ service cloud.firestore {
       }
 
       match /financeEntries/{entryId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.type in ['expense', 'income']
           && request.resource.data.amount is number
           && request.resource.data.amount > 0
@@ -119,8 +143,8 @@ service cloud.firestore {
       }
 
       match /savingsGoals/{goalId} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if isAllowedOwner(userId);
+        allow create, update: if isAllowedOwner(userId)
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
           && request.resource.data.name.size() <= 120

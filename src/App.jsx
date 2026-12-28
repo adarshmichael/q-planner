@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { BookOpen, Menu, Settings as SettingsIcon, Share } from 'lucide-react';
+import { AuthGate } from './components/AuthGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GuideModal } from './components/GuideModal';
 import { InstallModal } from './components/InstallModal';
@@ -26,7 +27,7 @@ import { YearlyPlannerPage } from './pages/YearlyPlannerPage';
 import { formatDayHeading } from './utils/dateUtils';
 
 function PlannerShell() {
-  const { settings, user, authLoading, isFirebaseConfigured, signIn, todayKey } = usePlanner();
+  const { settings, user, authLoading, inviteStatus, recheckInvite, isFirebaseConfigured, signIn, signOut, todayKey } = usePlanner();
   const { showToast } = useToast();
   const { canPrompt, isInstalled, triggerInstall } = usePWAInstall();
 
@@ -58,6 +59,7 @@ function PlannerShell() {
   }, []);
 
   const showSplash = !minSplashDone || (authLoading && !splashTimedOut);
+  const canAccessApp = inviteStatus === 'allowed';
 
   const [modalState, setModalState] = useState({
     open: false,
@@ -98,6 +100,19 @@ function PlannerShell() {
 
   return (
     <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
+      {!canAccessApp ? (
+        <>
+          <AuthGate
+            status={inviteStatus}
+            user={user}
+            onSignIn={signIn}
+            onSignOut={signOut}
+            onRecheck={recheckInvite}
+            reducedMotion={Boolean(settings.reducedMotion)}
+          />
+          <SplashScreen visible={showSplash} reducedMotion={Boolean(settings.reducedMotion)} />
+        </>
+      ) : (
       <div className="app-shell">
         <Sidebar
           activePage={activePage}
@@ -301,6 +316,7 @@ function PlannerShell() {
         />
         <SplashScreen visible={showSplash} reducedMotion={Boolean(settings.reducedMotion)} />
       </div>
+      )}
     </MotionConfig>
   );
 }

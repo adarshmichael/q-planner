@@ -88,6 +88,12 @@ import {
   getLinkedModuleForTemplate,
   hasSavedPageContent,
 } from '../utils/yearGlanceUtils.js';
+import {
+  hasEligibleInviteAccount,
+  normalizeInviteEmail,
+  resolveInviteFromError,
+  resolveInviteFromSnapshot,
+} from '../utils/inviteUtils.js';
 
 // 1. Date utils
 const today = getTodayKey();
@@ -725,5 +731,51 @@ const ygDates = buildKeyDates({
 assert.equal(ygDates.upcoming[0].countdownLabel, 'Today');
 assert.equal(ygDates.upcoming[1].countdownLabel, 'In 3d');
 assert.equal(ygDates.past[0].countdownLabel, '6d ago');
+
+// Invite-only helpers and firestore.rules checks (zero email literals in rules or invite code)
+assert.equal(normalizeInviteEmail('  USER_TOKEN  '), 'user_token');
+assert.equal(normalizeInviteEmail(''), '');
+assert.equal(normalizeInviteEmail(null), '');
+assert.equal(hasEligibleInviteAccount({ emailVerified: false, email: 'user_token' }), false);
+assert.equal(hasEligibleInviteAccount({ emailVerified: true, email: '' }), false);
+assert.equal(hasEligibleInviteAccount({ emailVerified: true, email: 'user_token' }), true);
+assert.equal(resolveInviteFromSnapshot({ exists: true, fromCache: true, isOnline: false }), 'allowed');
+assert.equal(resolveInviteFromSnapshot({ exists: true, fromCache: false, isOnline: true }), 'allowed');
+assert.equal(resolveInviteFromSnapshot({ exists: false, fromCache: false, isOnline: true }), 'denied');
+assert.equal(resolveInviteFromSnapshot({ exists: false, fromCache: true, isOnline: true }), 'checking');
+assert.equal(resolveInviteFromSnapshot({ exists: false, fromCache: true, isOnline: false }), 'offline_unverified');
+assert.equal(resolveInviteFromError({ errorCode: 'permission-denied', previousStatus: 'allowed' }), 'denied');
+assert.equal(resolveInviteFromError({ errorCode: 'unavailable', previousStatus: 'allowed' }), 'allowed');
+assert.equal(resolveInviteFromError({ errorCode: 'unavailable', previousStatus: 'checking' }), 'offline_unverified');
+
+const rulesText = fs.readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
+assert.equal(rulesText.includes('function isOwner('), false);
+assert.equal(rulesText.includes('isOwner('), false);
+assert.equal(rulesText.includes('request.auth.token.email_verified == true'), true);
+assert.equal(rulesText.includes('/allowedUsers/$(request.auth.token.email.lower())'), true);
+assert.equal(rulesText.includes('match /allowedUsers/{email}'), true);
+assert.equal(rulesText.includes('allow list: if false;'), true);
+assert.equal(rulesText.includes('allow write: if false;'), true);
+assert.equal(rulesText.includes('@'), false);
+for (const sub of [
+  'meta',
+  'tasks',
+  'events',
+  'habits',
+  'habitLogs',
+  'dailyNotes',
+  'plannerPages',
+  'libraryItems',
+  'quitHabits',
+  'notes',
+  'goals',
+  'focusSessions',
+  'financeEntries',
+  'savingsGoals',
+]) {
+  assert.equal(rulesText.includes(`match /${sub}/`), true, `Missing rule for ${sub}`);
+}
+const allowedOwnerCount = (rulesText.match(/isAllowedOwner\(userId\)/g) || []).length;
+assert.equal(allowedOwnerCount >= 27, true, `Expected all user rules to check isAllowedOwner (found ${allowedOwnerCount})`);
 
 console.log('ALL_CHECKS_PASSED');

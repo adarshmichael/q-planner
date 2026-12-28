@@ -6146,3 +6146,109 @@ input[type='search'] {
   align-items: center;
   gap: 8px;
 }
+
+
+/* ============ INVITE-ONLY AUTH GATE ============ */
+.auth-gate {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(246, 183, 201, 0.32), transparent 44%),
+    radial-gradient(circle at 84% 88%, rgba(251, 228, 216, 0.38), transparent 46%),
+    var(--bg);
+}
+
+.auth-gate-card {
+  width: 100%;
+  max-width: 430px;
+  padding: 36px 30px 32px;
+  border-radius: 26px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.auth-gate-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.auth-gate-wordmark {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--burgundy);
+  letter-spacing: -0.01em;
+}
+
+.auth-gate-icon-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--blush);
+  color: var(--burgundy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.auth-gate-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 5vw, 2.3rem);
+  font-weight: 400;
+  line-height: 1.08;
+  color: var(--deep-wine);
+  margin-top: 4px;
+}
+
+.auth-gate-copy {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  max-width: 340px;
+}
+
+.auth-gate-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  color: var(--deep-wine);
+  font-size: 13px;
+  font-weight: 500;
+  margin-top: 6px;
+}
+
+.auth-gate-spin {
+  animation: auth-gate-rotate 1.1s linear infinite;
+}
+
+@keyframes auth-gate-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.auth-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
